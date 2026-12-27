@@ -22,8 +22,9 @@ not use their code.
 ## Status
 
 The static Hilbert map (Section II of the paper) and a synthetic 2D LiDAR
-simulator are implemented. Object motion, the accumulated map, and future
-predictions are not. Results are in [docs/results.md](docs/results.md).
+simulator are implemented, as well as object segmentation, association, and
+sparse ICP between two frames (Sections III-A and III-B). The motion model, the
+accumulated map, and future predictions are not. Results are in [docs/results.md](docs/results.md).
 Differences from the paper and values it does not report are tracked in
 [docs/deviations.md](docs/deviations.md).
 
@@ -44,6 +45,9 @@ docker compose run --rm dev python scripts/plot_synthetic.py
 # Plot static maps to outputs/static_map.png, and evaluate them as in Table II
 docker compose run --rm dev python scripts/plot_static.py
 docker compose run --rm dev python scripts/evaluate_static.py
+
+# Evaluate segmentation, association, and ICP
+docker compose run --rm dev python scripts/evaluate_motion.py
 ```
 
 The container runs as UID/GID 1000. If yours differ, set `DHM_UID` and `DHM_GID`

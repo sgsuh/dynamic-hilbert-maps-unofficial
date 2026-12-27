@@ -32,3 +32,23 @@ Comparison of trends:
   small gaps of unknown space between hinges when `r_c` is small.
 - **Different:** there are far more clusters at small `r_c` (7257 against 645 at
   0.25 m), which suggests that the paper used much sparser free-space points.
+
+## Motion between two frames on synthetic data
+
+Command: `python scripts/evaluate_motion.py`, with and without
+`--initialization identity` (10 noise seeds, all 43 frame pairs, `r_c = 0.25` m).
+Both vehicles move 0.450 m per frame. Errors are distances between the estimated
+and true displacement of matched vehicle segments, weighted by cluster count.
+
+| Link distance | Segments per vehicle | Vehicle clusters dropped | Mean / median error, centroid start (m) | Mean / median error, identity start (m) |
+|---|---|---|---|---|
+| `r_c` (paper) | 3.26 | 20.0% | 0.520 / 0.436 | 0.458 / 0.445 |
+| `1.5 r_c` | 1.20 | 5.5% | 0.375 / 0.167 | 0.353 / 0.372 |
+| `2 r_c` | 0.96 | 4.7% | 0.089 / 0.033 | 0.180 / 0.063 |
+| `3 r_c` | 0.96 | 4.5% | 0.129 / 0.034 | 0.219 / 0.069 |
+
+- At the paper's link distance, the error is about as large as the motion itself.
+- No vehicle segment contained clusters of another object, and at least 98.9% of
+  matched vehicle segments were matched to the same vehicle.
+- Values below one segment per vehicle come from frames in which a vehicle is
+  almost hidden and has fewer than `min_clusters` clusters.

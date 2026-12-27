@@ -4,8 +4,9 @@ This file records every place where the implementation differs from the paper,
 resolves an ambiguity, or uses a value the paper does not report. Equation
 numbers refer to [arXiv:1912.02149v1](https://arxiv.org/abs/1912.02149).
 
-The synthetic data and the static map are implemented so far. Entries about
-object motion are decisions made while planning.
+The synthetic data, the static map, and motion estimation between two frames are
+implemented so far. Entries about the Kalman filter, uncertainty propagation, and
+the accumulated map are decisions made while planning.
 
 ## Synthetic 2D data
 
@@ -41,15 +42,35 @@ synthetic scene with a separate noise seed.
 Quick-Means follows Algorithm 1 of Guizilini & Ramos, "Towards real-time 3D
 continuous occupancy mapping using Hilbert maps", IJRR 2018.
 
-### Expected issue with object segmentation
+## Object segmentation, association, and registration
 
-Algorithm 1 of the DHM paper links cluster centers closer than `r_c`. The radii
-above do not guarantee that: on a densely sampled wall with `r_c = 0.25`, 14% of
-neighboring centers are at least `r_c` apart (up to 0.32 m). In the synthetic
-scene, returns on the vehicles are themselves up to 0.25 m apart, and each
-vehicle splits into 7 pieces on average. Smaller radii reduce this, but at least
-2.5 pieces remained for every ratio tested. This must be resolved when
-segmentation is implemented.
+Parameters are in `configs/motion.yaml`. The link distance `r_c` and the residual
+norm (`p = 1`) follow the paper; the other values are **arbitrary choices**.
+
+| Topic | Paper | Here |
+|---|---|---|
+| Link distance | Centers closer than `r_c` belong to one object (Algorithm 1) | Same by default; `link_distance_ratio` scales it (see below) |
+| Shared matches | Eq. (5) allows several objects to match the same one | Allowed as well; nothing is merged at this stage |
+| Pairing direction | Eqs. (6) and (7) sum over target clusters | Every target cluster is paired with its closest source cluster |
+| Sparse ICP solver | Refers to Bouaziz et al. (SGP 2013) | ADMM derived from the objective. That paper could not be retrieved, so details such as the penalty may differ from it. |
+| ICP starting point | Not given | The centroids are aligned first; `identity` is an option |
+| Translation `t` | Origin not specified | Object motion is reported as the displacement of the source centroid, which does not depend on the world origin |
+
+### Link distance
+
+With `r_c = 0.25`, linking at `r_c` splits the synthetic vehicles into several
+segments, because their returns are already up to 0.25 m apart and Quick-Means
+does not guarantee closer centers. Motion estimates are then unusable. Linking
+at `2 r_c` keeps vehicles whole ([results](results.md)). The default stays at
+`r_c`; experiments that use another value must say so.
+
+### ICP starting point
+
+Vehicles move 0.45 m per frame, more than the distance between clusters. From
+the identity, points on a long edge pair with the wrong neighbors and ICP stops
+early. Aligning the centroids first reduces this, but is biased when the visible
+part of an object changes. Starting from the true motion gives a mean error of
+0.03 m, so a prediction from the motion model may be a better starting point.
 
 ## Corrected misprints
 
@@ -80,10 +101,8 @@ reported at `t* = 1`. This has not yet been tested in the full pipeline.
 These will be exposed as configuration parameters. Any default will be an
 arbitrary choice and labelled as such.
 
-- Association threshold `d_c` and minimum clusters per object `n_c`
 - Time step `dt` for real data
 - How free-space points are sampled along each ray (for real data as well)
-- Sparse ICP norm order `p` and iteration counts
 - How the cluster weight `omega` relates to the classifier weight `w`, including
   whether it initializes retraining
 - Reference point of the translation `t` in Eq. (13), which has no term for the

@@ -1,0 +1,134 @@
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from dhm.motion import MotionConfig, estimate_motion
+from dhm.registration import (
+    IcpConfig,
+    RigidTransform,
+    fit_rigid,
+    fit_rigid_sparse,
+    shrink,
+    sparse_icp,
+)
+
+CONFIG = Path(__file__).resolve().parents[1] / "configs" / "motion.yaml"
+
+
+@pytest.fixture
+def config():
+    return MotionConfig.from_yaml(CONFIG)
+
+
+def rotation(angle):
+    c, s = np.cos(angle), np.sin(angle)
+    return np.array([[c, -s], [s, c]])
+
+
+def l_shape(length=4.0, width=2.0, spacing=0.17):
+    side, front = np.arange(0, length, spacing), np.arange(spacing, width, spacing)
+    return np.concatenate(
+        [np.stack([side, 0 * side], axis=1), np.stack([0 * front + length, front], axis=1)]
+    )
+
+
+def motion_of(points, angle, shift):
+    """Rotate about the centroid, then shift."""
+    center = points.mean(axis=0)
+    turn = rotation(angle)
+    return RigidTransform(turn, center + shift - turn @ center)
+
+
+@pytest.mark.parametrize("p", [0.3, 0.7, 1.0])
+def test_shrink_matches_a_brute_force_minimum(p):
+    penalty, grid = 10.0, np.linspace(0, 3, 300001)
+    sizes = np.concatenate([np.linspace(0.01, 1, 60), [2.5]])
+    direction = np.array([0.6, -0.8])
+    result = shrink(sizes[:, None] * direction, p, penalty)
+    for size, vector in zip(sizes, result, strict=True):
+        costs = grid**p + penalty / 2 * (grid - size) ** 2
+        length = vector @ direction
+        cost = max(length, 0) ** p + penalty / 2 * (length - size) ** 2
+        np.testing.assert_allclose(vector, length * direction, atol=1e-12)
+        assert cost <= costs.min() + 1e-6
+
+
+def test_least_squares_fit_recovers_a_transform_without_reflection():
+    points = np.random.default_rng(0).normal(size=(20, 3))
+    turn, _ = np.linalg.qr(np.random.default_rng(1).normal(size=(3, 3)))
+    turn *= np.sign(np.linalg.det(turn))
+    truth = RigidTransform(turn, np.array([1.0, -2.0, 0.5]))
+    result = fit_rigid(points, truth.apply(points))
+    np.testing.assert_allclose(result.rotation, truth.rotation, atol=1e-12)
+    np.testing.assert_allclose(result.translation, truth.translation, atol=1e-12)
+    mirrored = fit_rigid(points, points * [1, 1, -1])
+    assert np.linalg.det(mirrored.rotation) == pytest.approx(1)
+
+
+def test_sparse_fit_ignores_outliers_that_bias_least_squares():
+    rng = np.random.default_rng(0)
+    points = rng.uniform(-2, 2, (50, 2))
+    truth = motion_of(points, 0.1, [0.3, -0.2])
+    target = truth.apply(points)
+    target[:10] += [3.0, 1.0]
+    config = IcpConfig("identity", 1.0, 10, max_iterations=1, admm_iterations=300, tolerance=1e-6)
+
+    def error(result):
+        return np.linalg.norm(result.apply(points) - truth.apply(points), axis=1).max()
+
+    assert error(fit_rigid(points, target)) > 0.5
+    assert error(fit_rigid_sparse(points, target, config)) < 1e-3
+
+
+@pytest.mark.parametrize("angle, shift", [(0.0, (0.45, 0.0)), (0.05, (0.3, -0.3))])
+def test_icp_recovers_the_motion_of_an_l_shaped_object(config, angle, shift):
+    points = l_shape() + [8.0, -3.0]
+    truth = motion_of(points, angle, np.array(shift))
+    result = sparse_icp(points, truth.apply(points), config.icp)
+    center = points.mean(axis=0)
+    np.testing.assert_allclose(result.displacement(center), shift, atol=0.02)
+    assert result.yaw == pytest.approx(angle, abs=0.01)
+
+
+def test_icp_from_the_identity_recovers_a_shift_below_the_cluster_spacing(config):
+    points = l_shape()
+    icp = replace(config.icp, initialization="identity")
+    result = sparse_icp(points, points + [0.05, 0.03], icp)
+    np.testing.assert_allclose(result.displacement(points.mean(axis=0)), [0.05, 0.03], atol=0.005)
+
+
+def test_displacement_does_not_depend_on_the_world_origin(config):
+    points = l_shape()
+    truth = motion_of(points, 0.05, np.array([0.2, 0.1]))
+    results = []
+    for origin in ([0.0, 0.0], [100.0, 50.0]):
+        moved = points + origin
+        transform = sparse_icp(moved, truth.apply(points) + origin, config.icp)
+        results.append((transform.displacement(moved.mean(axis=0)), transform.translation))
+    np.testing.assert_allclose(results[0][0], results[1][0], atol=1e-6)
+    assert np.linalg.norm(results[0][1] - results[1][1]) > 1
+
+
+def test_estimate_motion_handles_moving_static_and_vanishing_objects(config):
+    vehicle, wall, vanishing = l_shape(), l_shape() + [0, 10], l_shape() + [50, 50]
+    source = np.concatenate([vehicle, wall, vanishing])
+    target = np.concatenate([wall, vehicle + [0.3, 0.1]])
+    association, transforms = estimate_motion(
+        source, config.segment(source, 0.25), target, config.segment(target, 0.25), config
+    )
+    assert association.target.tolist() == [1, 0, -1]
+    shift = transforms[0].displacement(vehicle.mean(axis=0))
+    np.testing.assert_allclose(shift, [0.3, 0.1], atol=0.02)
+    np.testing.assert_allclose(transforms[1].displacement(wall.mean(axis=0)), 0, atol=1e-6)
+    assert transforms[2] is None
+
+
+def test_invalid_inputs_are_rejected(config):
+    with pytest.raises(ValueError, match="non-empty"):
+        sparse_icp(np.empty((0, 2)), np.zeros((1, 2)), config.icp)
+    with pytest.raises(ValueError, match="p must be"):
+        replace(config.icp, p=1.5)
+    with pytest.raises(ValueError, match="initialization"):
+        replace(config.icp, initialization="random")
