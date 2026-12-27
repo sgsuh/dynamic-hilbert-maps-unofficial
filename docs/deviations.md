@@ -4,7 +4,22 @@ This file records every place where the implementation differs from the paper,
 resolves an ambiguity, or uses a value the paper does not report. Equation
 numbers refer to [arXiv:1912.02149v1](https://arxiv.org/abs/1912.02149).
 
-Nothing below is implemented yet; the entries are decisions made while planning.
+Only the synthetic data is implemented so far; the other entries are decisions
+made while planning.
+
+## Synthetic 2D data
+
+The paper shows a simulated scene in Figs. 2 and 3 but reports none of its
+parameters. `configs/synthetic_2d.yaml` defines a similar scene, not a copy.
+Only the 180 degree field of view and the 30 m range come from the paper, which
+gives them for its first real 2D dataset. All other values are **arbitrary
+choices**, including the geometry, speeds, frame interval (0.1 s), beam count
+(361), and range noise (2 cm).
+
+Free points are placed along each ray every 0.5 m with a random offset per ray,
+stopping 0.1 m before the measured return. Rays without a return are sampled up
+to the maximum range. The paper does not describe its sampling, so this scheme
+and both distances are also arbitrary choices.
 
 ## Corrected misprints
 
@@ -38,7 +53,7 @@ arbitrary choice and labelled as such.
 - Association threshold `d_c` and minimum clusters per object `n_c`
 - Regularization weights `lambda_1` and `lambda_2`, learning rate, SGD iterations
 - Time step `dt` and number of hinges `M`
-- How free-space points are sampled along each ray
+- How free-space points are sampled along each ray (for real data as well)
 - Sparse ICP norm order `p` and iteration counts
 - How the cluster weight `omega` relates to the classifier weight `w`, including
   whether it initializes retraining

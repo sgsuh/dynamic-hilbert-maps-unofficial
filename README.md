@@ -21,7 +21,8 @@ not use their code.
 
 ## Status
 
-Only the development environment exists so far; the algorithm is not implemented.
+The development environment and a synthetic 2D LiDAR simulator exist so far; the
+mapping algorithm itself is not implemented.
 Differences from the paper and values it does not report are tracked in
 [docs/deviations.md](docs/deviations.md).
 
@@ -35,6 +36,9 @@ docker compose run --rm dev                       # run the tests
 docker compose run --rm dev ruff check .          # lint
 docker compose run --rm dev ruff format --check . # check formatting
 docker compose run --rm dev bash                  # open a shell
+
+# Plot the synthetic scene to outputs/synthetic_2d.png
+docker compose run --rm dev python scripts/plot_synthetic.py
 ```
 
 The container runs as UID/GID 1000. If yours differ, set `DHM_UID` and `DHM_GID`
