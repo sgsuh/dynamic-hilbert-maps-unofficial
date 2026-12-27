@@ -1,7 +1,8 @@
-# Object segmentation, association, and motion estimation.
+# Object segmentation, association, motion estimation, and motion models.
 #
-# link_distance_ratio = 1 and icp.p = 1 follow the paper. It does not report any
-# other value here, so they are ARBITRARY CHOICES (docs/deviations.md).
+# link_distance_ratio, icp.p, motion_model, and rotate_centers follow the paper. It
+# does not report the other values, so they are ARBITRARY CHOICES
+# (docs/deviations.md).
 
 link_distance_ratio: 1.0   # clusters closer than this many r_c share an object
 min_clusters: 3            # n_c, smallest object kept
@@ -14,3 +15,10 @@ icp:
   max_iterations: 50
   admm_iterations: 20
   tolerance: 1.0e-4        # meters
+
+motion_model:
+  observation: velocity    # H = [0 I] as in Eq. (12); "position" is not in the paper
+  process_noise: null      # Q = value * I; null means r_c
+  observation_noise: null  # R = value * I; null means r_c
+
+rotate_centers: false      # true also turns cluster centers (not in the paper)

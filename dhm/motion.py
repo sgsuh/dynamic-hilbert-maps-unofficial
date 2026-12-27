@@ -9,6 +9,7 @@ import numpy as np
 import yaml
 
 from dhm.association import NO_MATCH, Association, associate_objects, segment_objects
+from dhm.motion_model import MotionModelConfig
 from dhm.registration import IcpConfig, RigidTransform, sparse_icp
 
 
@@ -20,12 +21,16 @@ class MotionConfig:
     min_clusters: int
     association_distance: float
     icp: IcpConfig
+    motion_model: MotionModelConfig
+    rotate_centers: bool
 
     @classmethod
     def from_yaml(cls, path: str | Path) -> MotionConfig:
         with open(path, encoding="utf-8") as file:
             config = yaml.safe_load(file)
-        return cls(icp=IcpConfig(**config.pop("icp")), **config)
+        icp = IcpConfig(**config.pop("icp"))
+        motion_model = MotionModelConfig(**config.pop("motion_model"))
+        return cls(icp=icp, motion_model=motion_model, **config)
 
     def segment(self, means: np.ndarray, cluster_resolution: float) -> np.ndarray:
         link_distance = self.link_distance_ratio * cluster_resolution

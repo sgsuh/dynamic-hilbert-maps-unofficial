@@ -4,9 +4,9 @@ This file records every place where the implementation differs from the paper,
 resolves an ambiguity, or uses a value the paper does not report. Equation
 numbers refer to [arXiv:1912.02149v1](https://arxiv.org/abs/1912.02149).
 
-The synthetic data, the static map, and motion estimation between two frames are
-implemented so far. Entries about the Kalman filter, uncertainty propagation, and
-the accumulated map are decisions made while planning.
+The synthetic data, the static map, motion estimation between two frames, the
+motion model, and uncertainty propagation are implemented so far. The accumulated
+map and future predictions are not.
 
 ## Synthetic 2D data
 
@@ -83,18 +83,33 @@ part of an object changes. Starting from the true motion gives a mean error of
 
 | Topic | Paper | Decision |
 |---|---|---|
-| Kalman observation model, Eq. (12) | `H = [0 I]`, so the filter observes velocity | Default follows the paper. Observing position (`H = [I 0]`) will be an optional, non-paper variant for comparison. |
-| Noise and weight decay, Eqs. (9), (15) | `Q = R = r_c I`; weights are multiplied by `rho` each step | Implement literally first and record the results. Alternatives will be separate options, never a silent change of the default. |
+| Kalman observation model, Eq. (12) | `H = [0 I]`, so the filter observes velocity | Default follows the paper. Observing position (`H = [I 0]`) is an optional, non-paper variant for comparison; its measurement is the last position plus the ICP motion. |
+| Observed velocity, `z` | ICP translation and rotation, without mentioning units | Divided by `dt` |
+| Motion applied to clusters, Eqs. (13), (14) | `(R, t)` of the ICP; not stated for unobserved objects | Reobserved objects use the ICP motion, others the motion predicted by the filter |
+| Rotation of cluster centers, Eq. (13) | Centers are only translated | Same by default, with `t` taken at the object centroid; `rotate_centers` also turns them |
+| `Sigma + P` | `P` is 6x6 | The positional 2x2 block is used; in 3D the vertical axis gets no uncertainty |
+| Initial orientation | Largest eigenvector of the object covariance | Same; its sign is arbitrary, so the angle is kept in (-pi/2, pi/2] |
+| Noise and weight decay, Eqs. (9), (15) | `Q = R = r_c I`; weights are multiplied by `rho` each step | Implemented literally, with the problem described below. Alternatives will be separate options, never a silent change of the default. |
 
-### Expected issue with the literal noise and decay
+### Observed issue with the literal noise and decay
 
-A preliminary calculation used one object moving at 1 m/step, four motion
-observations (five frames), `r_c = 0.25`, `dt = 1`, and a wall-like cluster
-(uniform over 0.25 m, 2 cm noise). With `Q = R = 0.25 I`, the first prediction
-step gives `rho` of about 5e-7 with the paper's velocity observation and 2e-6
-with position observation. Occupied weights would therefore practically vanish
-after one step, which seems hard to reconcile with the F-measure of 0.826
-reported at `t* = 1`. This has not yet been tested in the full pipeline.
+With `Q = R = r_c I`, the weights practically vanish. In the synthetic scene the
+location uncertainty of a vehicle tracked over five frames is already about 1 m,
+while a cluster is about 0.1 m wide. The decay factor is then about 2e-4 per step
+and, multiplied over the four tracking steps, leaves 2e-13 of the initial weight
+before any prediction. The clusters are also blurred by the same 1 m. Both seem
+hard to reconcile with the sharp maps and F-measures reported in the paper.
+
+Two causes add up, and neither depends on the unit of `dt`:
+
+- `P` grows by at least `Q` per step, because velocity observations never correct
+  the position.
+- `rho` compares the full `P`, not its increase, with the cluster at every step,
+  so the same uncertainty is charged repeatedly.
+
+Retraining on each new frame may restore weights in observed areas. The effect on
+the map must therefore be measured in the full pipeline before alternatives are
+added. Numbers are in [results.md](results.md).
 
 ## Open: not specified by the paper
 
@@ -105,5 +120,3 @@ arbitrary choice and labelled as such.
 - How free-space points are sampled along each ray (for real data as well)
 - How the cluster weight `omega` relates to the classifier weight `w`, including
   whether it initializes retraining
-- Reference point of the translation `t` in Eq. (13), which has no term for the
-  displacement of cluster centers caused by rotation
