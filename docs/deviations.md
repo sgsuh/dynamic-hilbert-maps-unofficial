@@ -4,8 +4,8 @@ This file records every place where the implementation differs from the paper,
 resolves an ambiguity, or uses a value the paper does not report. Equation
 numbers refer to [arXiv:1912.02149v1](https://arxiv.org/abs/1912.02149).
 
-Only the synthetic data is implemented so far; the other entries are decisions
-made while planning.
+The synthetic data and the static map are implemented so far. Entries about
+object motion are decisions made while planning.
 
 ## Synthetic 2D data
 
@@ -20,6 +20,36 @@ Free points are placed along each ray every 0.5 m with a random offset per ray,
 stopping 0.1 m before the measured return. Rays without a return are sampled up
 to the maximum range. The paper does not describe its sampling, so this scheme
 and both distances are also arbitrary choices.
+
+## Static map
+
+Parameters are in `configs/static_map.yaml`. Only `r_c` comes from the paper;
+all other values are **arbitrary choices**. `min_points`, `min_std`, and the
+learning rate were picked after a small comparison on four frames of the
+synthetic scene with a separate noise seed.
+
+| Topic | Paper | Here |
+|---|---|---|
+| Quick-Means radii | One resolution `r_c`; the cited algorithm needs an inner and an outer radius | `r_i = r_c / 2` and `r_o = r_c` |
+| Smallest cluster | Not given | Single points are kept (`min_points = 1`) |
+| Degenerate covariances | Not discussed, although Eq. (3) inverts them | `min_std^2 I` with `min_std = 0.1` m is added to every hinge covariance |
+| Kernel support | All `M` hinges in Eq. (2) | Values beyond a Mahalanobis distance of 4 (below 3.4e-4) are set to zero |
+| Classifier | SGD on Eq. (4) | Mini-batch SGD with a constant learning rate; L1 by soft thresholding |
+| Bias term | None in Eq. (1) | None, so space far from all hinges has probability 0.5 |
+| Decision threshold | Not given | Occupied if the probability is above 0.5; unknown space counts as free |
+
+Quick-Means follows Algorithm 1 of Guizilini & Ramos, "Towards real-time 3D
+continuous occupancy mapping using Hilbert maps", IJRR 2018.
+
+### Expected issue with object segmentation
+
+Algorithm 1 of the DHM paper links cluster centers closer than `r_c`. The radii
+above do not guarantee that: on a densely sampled wall with `r_c = 0.25`, 14% of
+neighboring centers are at least `r_c` apart (up to 0.32 m). In the synthetic
+scene, returns on the vehicles are themselves up to 0.25 m apart, and each
+vehicle splits into 7 pieces on average. Smaller radii reduce this, but at least
+2.5 pieces remained for every ratio tested. This must be resolved when
+segmentation is implemented.
 
 ## Corrected misprints
 
@@ -51,8 +81,7 @@ These will be exposed as configuration parameters. Any default will be an
 arbitrary choice and labelled as such.
 
 - Association threshold `d_c` and minimum clusters per object `n_c`
-- Regularization weights `lambda_1` and `lambda_2`, learning rate, SGD iterations
-- Time step `dt` and number of hinges `M`
+- Time step `dt` for real data
 - How free-space points are sampled along each ray (for real data as well)
 - Sparse ICP norm order `p` and iteration counts
 - How the cluster weight `omega` relates to the classifier weight `w`, including

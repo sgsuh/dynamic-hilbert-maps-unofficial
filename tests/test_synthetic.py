@@ -90,7 +90,7 @@ def test_frames_are_reproducible_and_depend_on_seed_and_index(scene):
 def test_labels_agree_with_true_occupancy_in_every_frame(scene):
     noiseless = replace(scene, lidar=replace(scene.lidar, range_noise_std=0.0))
     for frame in noiseless:
-        points, labels = frame.training_data()
+        points, labels = frame.labelled_points()
         assert len(points) == len(labels)
         # Returns lie on a surface, so allow for rounding there.
         for i, box in enumerate(scene.objects):
@@ -121,3 +121,20 @@ def test_default_scene_vehicles_never_overlap_other_objects(scene):
             edge = np.linspace(box.corners(time), np.roll(box.corners(time), -1, axis=0), 200)
             for other in others:
                 assert not other.contains(edge.reshape(-1, 2), time).any(), (index, other.name)
+
+
+def test_labelled_points_can_be_split_by_beam(scene):
+    frame = scene.frame(0)
+    mask = np.arange(len(frame.ranges)) % 5 == 0
+    (_, all_labels), (kept, kept_labels), (_, rest) = (
+        frame.labelled_points(),
+        frame.labelled_points(mask),
+        frame.labelled_points(~mask),
+    )
+    assert len(kept_labels) + len(rest) == len(all_labels)
+    assert np.sum(kept_labels == 1) == np.sum(frame.hit & mask)
+    # Every kept point lies on one of the selected rays.
+    offsets = kept - frame.origin
+    x, y = frame.directions[mask].T
+    cross = np.abs(offsets[:, :1] * y - offsets[:, 1:] * x)
+    assert cross.min(axis=1).max() < 1e-9

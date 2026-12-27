@@ -21,8 +21,9 @@ not use their code.
 
 ## Status
 
-The development environment and a synthetic 2D LiDAR simulator exist so far; the
-mapping algorithm itself is not implemented.
+The static Hilbert map (Section II of the paper) and a synthetic 2D LiDAR
+simulator are implemented. Object motion, the accumulated map, and future
+predictions are not. Results are in [docs/results.md](docs/results.md).
 Differences from the paper and values it does not report are tracked in
 [docs/deviations.md](docs/deviations.md).
 
@@ -39,6 +40,10 @@ docker compose run --rm dev bash                  # open a shell
 
 # Plot the synthetic scene to outputs/synthetic_2d.png
 docker compose run --rm dev python scripts/plot_synthetic.py
+
+# Plot static maps to outputs/static_map.png, and evaluate them as in Table II
+docker compose run --rm dev python scripts/plot_static.py
+docker compose run --rm dev python scripts/evaluate_static.py
 ```
 
 The container runs as UID/GID 1000. If yours differ, set `DHM_UID` and `DHM_GID`

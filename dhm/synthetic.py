@@ -129,6 +129,7 @@ class Frame:
     ``ranges`` holds measured distances, or the maximum range for beams without
     a return. ``object_ids`` holds the index of the box hit by each beam, or
     ``NO_HIT``; it is ground truth and must not be given to the mapping method.
+    ``free_beams`` holds the beam index of each free point.
     """
 
     time: float
@@ -137,6 +138,7 @@ class Frame:
     ranges: np.ndarray
     object_ids: np.ndarray
     free: np.ndarray
+    free_beams: np.ndarray
 
     @property
     def hit(self) -> np.ndarray:
@@ -147,11 +149,16 @@ class Frame:
         """Measured return positions, in beam order, shape (N, 2)."""
         return self.origin + self.directions[self.hit] * self.ranges[self.hit, None]
 
-    def training_data(self) -> tuple[np.ndarray, np.ndarray]:
-        """Return points and labels, +1 for occupied and -1 for free."""
-        points = np.concatenate([self.occupied, self.free])
-        labels = np.concatenate([np.ones(self.hit.sum()), -np.ones(len(self.free))])
-        return points, labels
+    def labelled_points(self, beams: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+        """Return points and labels, +1 for occupied and -1 for free.
+
+        ``beams`` is an optional mask that restricts the result to some beams.
+        """
+        if beams is None:
+            beams = np.ones(len(self.ranges), dtype=bool)
+        occupied, free = self.occupied[beams[self.hit]], self.free[beams[self.free_beams]]
+        labels = np.concatenate([np.ones(len(occupied)), -np.ones(len(free))])
+        return np.concatenate([occupied, free]), labels
 
 
 def sample_free_points(
@@ -161,15 +168,18 @@ def sample_free_points(
     hit: np.ndarray,
     sampling: FreeSpaceSampling,
     rng: np.random.Generator,
-) -> np.ndarray:
-    """Sample points along rays every ``spacing``, with a random offset per ray."""
+) -> tuple[np.ndarray, np.ndarray]:
+    """Sample points along rays every ``spacing``, with a random offset per ray.
+
+    Returns the points and the index of the beam each one belongs to.
+    """
     limits = np.where(hit, ranges - sampling.margin, ranges)
     offsets = rng.uniform(0, sampling.spacing, len(ranges))
     counts = np.maximum(np.ceil((limits - offsets) / sampling.spacing), 0).astype(int)
     beams = np.repeat(np.arange(len(ranges)), counts)
     steps = np.arange(counts.sum()) - np.repeat(np.cumsum(counts) - counts, counts)
     distances = offsets[beams] + steps * sampling.spacing
-    return origin + directions[beams] * distances[:, None]
+    return origin + directions[beams] * distances[:, None], beams
 
 
 @dataclass(frozen=True)
@@ -233,13 +243,15 @@ class SyntheticScene:
         hit = true_ranges <= self.lidar.max_range
         noise = rng.normal(0, self.lidar.range_noise_std, len(directions))
         ranges = np.where(hit, np.maximum(true_ranges + noise, 0), self.lidar.max_range)
+        free, free_beams = sample_free_points(origin, directions, ranges, hit, self.free_space, rng)
         return Frame(
             time=time,
             origin=origin,
             directions=directions,
             ranges=ranges,
             object_ids=np.where(hit, nearest, NO_HIT),
-            free=sample_free_points(origin, directions, ranges, hit, self.free_space, rng),
+            free=free,
+            free_beams=free_beams,
         )
 
     def __iter__(self) -> Iterator[Frame]:
