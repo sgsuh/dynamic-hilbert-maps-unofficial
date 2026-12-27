@@ -21,11 +21,11 @@ not use their code.
 
 ## Status
 
-The static Hilbert map (Section II of the paper) and a synthetic 2D LiDAR
-simulator are implemented, as well as object segmentation, association, sparse
-ICP, the Kalman filter, and uncertainty propagation (Sections III-A to III-D).
-They are not yet combined into the accumulated map, so there are no occupancy
-predictions. Results are in [docs/results.md](docs/results.md).
+The method is implemented for planar motion and evaluated on a synthetic 2D
+scene. **The paper's prediction results are not reproduced:** followed literally,
+the dynamic map predicts worse than a static one there. Variants that are not in
+the paper do better for short horizons only. Real data have not been evaluated.
+Results are in [docs/results.md](docs/results.md).
 Differences from the paper and values it does not report are tracked in
 [docs/deviations.md](docs/deviations.md).
 
@@ -52,6 +52,9 @@ docker compose run --rm dev python scripts/evaluate_motion.py
 
 # Measure motion prediction error and weight decay
 docker compose run --rm dev python scripts/evaluate_uncertainty.py --link-ratio 2
+
+# Compare future predictions with the static map, as in Table I
+docker compose run --rm dev python scripts/evaluate_prediction.py
 ```
 
 The container runs as UID/GID 1000. If yours differ, set `DHM_UID` and `DHM_GID`

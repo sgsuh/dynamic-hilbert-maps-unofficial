@@ -78,6 +78,27 @@ def objective(
     return float(losses.sum() + l2 * weights @ weights + l1 * np.abs(weights).sum())
 
 
+def stable_rate(features: csr_matrix, batch_size: int, n_batches: int = 3) -> float:
+    """Estimate the largest learning rate that keeps gradient steps stable.
+
+    The summed logistic loss of a batch has curvature at most a quarter of the
+    largest eigenvalue of ``F^T F``. The rate is the inverse of that bound, using
+    power iteration on the first few batches.
+    """
+    largest = 0.0
+    for start in range(0, min(features.shape[0], n_batches * batch_size), batch_size):
+        batch = features[start : start + batch_size]
+        vector = np.ones(batch.shape[0])
+        for _ in range(10):
+            image = batch @ (batch.T @ vector)
+            norm = np.linalg.norm(image)
+            if norm == 0:
+                break
+            largest = max(largest, norm / np.linalg.norm(vector))
+            vector = image / norm
+    return np.inf if largest == 0 else 4 / largest
+
+
 def train_sgd(
     features: csr_matrix,
     labels: np.ndarray,
@@ -89,23 +110,48 @@ def train_sgd(
 
     Each step uses the summed gradient of its batch and the matching fraction of
     the regularizer. The L1 term is applied by soft thresholding, which gives
-    exact zeros instead of oscillating around them.
+    exact zeros instead of oscillating around them. The learning rate is capped
+    at the stability limit, which matters when many wide hinges overlap.
     """
     weights = weights.astype(float).copy()
     n = len(labels)
-    for _ in range(config.epochs):
+    rate = config.learning_rate
+    for epoch in range(config.epochs):
         order = rng.permutation(n)
         shuffled, targets = features[order], labels[order]
+        if epoch == 0:
+            rate = min(rate, stable_rate(shuffled, config.batch_size))
         for start in range(0, n, config.batch_size):
             batch = shuffled[start : start + config.batch_size]
             y = targets[start : start + config.batch_size]
-            step = config.learning_rate * len(y) / n
+            step = rate * len(y) / n
             residual = -y * expit(-y * (batch @ weights))
-            weights -= config.learning_rate * (batch.T @ residual)
+            weights -= rate * (batch.T @ residual)
             weights -= 2 * config.lambda_1 * step * weights
             shrink = np.maximum(np.abs(weights) - config.lambda_2 * step, 0)
             weights = np.sign(weights) * shrink
     return weights
+
+
+def extract_hinges(
+    points: np.ndarray, labels: np.ndarray, config: StaticMapConfig, rng: np.random.Generator
+) -> tuple[Clusters, np.ndarray]:
+    """Cluster occupied (+1) and free (-1) points separately.
+
+    Returns the clusters and a mask of those from occupied points, which come first.
+    """
+    if not np.isin(labels, (-1, 1)).all():
+        raise ValueError("labels must be +1 (occupied) or -1 (free)")
+    inner = config.inner_radius_ratio * config.cluster_resolution
+    outer = config.outer_radius_ratio * config.cluster_resolution
+    parts = [
+        quick_means(points[labels == label], inner, outer, config.min_points, rng)
+        for label in (1, -1)
+    ]
+    covariances = np.concatenate([part.covariances for part in parts])
+    covariances = covariances + config.min_std**2 * np.eye(points.shape[1])
+    clusters = Clusters(np.concatenate([part.means for part in parts]), covariances)
+    return clusters, np.arange(len(clusters)) < len(parts[0])
 
 
 @dataclass
@@ -125,19 +171,8 @@ class HilbertMap:
         config: StaticMapConfig,
         rng: np.random.Generator,
     ) -> HilbertMap:
-        """Cluster occupied (+1) and free (-1) points separately, then train."""
-        if not np.isin(labels, (-1, 1)).all():
-            raise ValueError("labels must be +1 (occupied) or -1 (free)")
-        inner = config.inner_radius_ratio * config.cluster_resolution
-        outer = config.outer_radius_ratio * config.cluster_resolution
-        parts = [
-            quick_means(points[labels == label], inner, outer, config.min_points, rng)
-            for label in (1, -1)
-        ]
-        covariances = np.concatenate([part.covariances for part in parts])
-        covariances = covariances + config.min_std**2 * np.eye(points.shape[1])
-        clusters = Clusters(np.concatenate([part.means for part in parts]), covariances)
-        occupied = np.arange(len(clusters)) < len(parts[0])
+        """Extract hinges from the points, then train the classifier on them."""
+        clusters, occupied = extract_hinges(points, labels, config, rng)
         result = cls(clusters, occupied, np.zeros(len(clusters)), config)
         result.fit(points, labels, rng)
         return result

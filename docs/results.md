@@ -8,18 +8,18 @@ returns and free samples of the other 20%.
 
 | `r_c` (m) | Clusters | AUC | NLL | Accuracy | F-measure | Update time (ms) |
 |---|---|---|---|---|---|---|
-| 0.05 | 10020 | 0.990 | 0.271 | 0.996 | 0.897 | 372 |
-| 0.1 | 9494 | 0.990 | 0.270 | 0.996 | 0.897 | 339 |
-| 0.25 | 7257 | 0.993 | 0.228 | 0.996 | 0.913 | 290 |
-| 0.5 | 3910 | 0.998 | 0.084 | 0.997 | 0.935 | 231 |
-| 1 | 1404 | 0.999 | 0.024 | 0.998 | 0.941 | 169 |
-| 2 | 425 | 0.999 | 0.014 | 0.997 | 0.928 | 131 |
-| 5 | 90 | 0.997 | 0.019 | 0.993 | 0.821 | 111 |
-| 10 | 31 | 0.978 | 0.042 | 0.985 | 0.513 | 99 |
+| 0.05 | 10020 | 0.991 | 0.378 | 0.995 | 0.892 | 351 |
+| 0.1 | 9494 | 0.990 | 0.324 | 0.996 | 0.896 | 337 |
+| 0.25 | 7257 | 0.993 | 0.238 | 0.996 | 0.913 | 294 |
+| 0.5 | 3910 | 0.998 | 0.087 | 0.997 | 0.935 | 226 |
+| 1 | 1404 | 0.999 | 0.026 | 0.998 | 0.940 | 167 |
+| 2 | 425 | 0.999 | 0.016 | 0.997 | 0.922 | 128 |
+| 5 | 90 | 0.996 | 0.023 | 0.993 | 0.800 | 106 |
+| 10 | 31 | 0.973 | 0.046 | 0.985 | 0.458 | 104 |
 
 The values are **not comparable** with Table II of the paper, which uses real
 scans and does not describe its test points. Update time covers clustering,
-features, and training in single-threaded Python, measured with 10 trials
+features, and training in single-threaded Python, measured with 8 trials
 running in parallel.
 
 Comparison of trends:
@@ -79,3 +79,57 @@ initial weight after all steps since the first frame, without retraining.
   `dt = 1`. With `Q = R = 0.001 I`, 27% is left at `t* = 0`, but only 4.5e-6 at
   `t* = 10` (velocity observation, `dt = 0.1` s).
 - The error at `t* = 0` is the drift accumulated over four ICP alignments.
+
+## Future occupancy on synthetic data
+
+Command: `python scripts/evaluate_prediction.py` plus the options below. As in
+Table I of the paper, five frames are incorporated into an empty map, which is
+then queried `t*` steps ahead without new data. HM is a static map of the fifth
+frame. There are 40 runs (8 starting frames, 5 noise seeds).
+
+**Evaluation area:** the paper annotated areas with dynamic motion by hand. Here
+they are the bounding boxes of the true vehicle paths from `t* = 0` to 10, plus
+1 m. Unknown space counts as free, and counts are pooled over all runs.
+
+| F-measure at `t*` = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| HM | 0.941 | 0.811 | 0.609 | 0.419 | 0.115 | 0.011 |
+| DHM, literal (link `r_c`, `Q = R = r_c I`, paper decay) | 0.920 | 0.314 | 0.201 | 0.314 | 0.056 | 0.000 |
+| DHM, link `2 r_c` | 0.915 | 0.357 | 0.234 | 0.371 | 0.066 | 0.000 |
+| + `--weight-decay incremental` | 0.915 | 0.794 | 0.490 | 0.288 | 0.036 | 0.000 |
+| + `--noise 0.001`, paper decay | 0.954 | 0.841 | 0.379 | 0.271 | 0.072 | 0.000 |
+| + `--noise 0.001 --weight-decay incremental` | 0.955 | 0.883 | 0.693 | 0.486 | 0.118 | 0.013 |
+| + the same and `--density-check same_class` | 0.955 | 0.887 | 0.700 | 0.473 | 0.087 | 0.012 |
+| Paper, dataset 1: HM | 0.824 | 0.707 | 0.581 | 0.418 | 0.345 | 0.139 |
+| Paper, dataset 1: DHM | 0.844 | 0.826 | 0.803 | 0.756 | 0.710 | 0.663 |
+
+The four rows starting with "+" also use the link distance `2 r_c`. The paper's
+rows come from real data and are only listed to compare trends.
+
+- **The paper's main result is not reproduced.** Followed literally, DHM predicts
+  worse than the static map from `t* = 1` on.
+- Small noise and incremental decay together, neither of which is in the paper,
+  make DHM better than HM up to `t* = 5`, but predictions still fail at 8 and 10.
+
+### Why long predictions still fail
+
+A separate check on five starting frames (small noise, incremental decay,
+`same_class`) replaced parts of the map at prediction time:
+
+| F-measure / recall at `t*` = | 1 | 5 | 10 |
+|---|---|---|---|
+| Unchanged | 0.894 / 0.94 | 0.502 / 0.45 | 0.000 / 0.00 |
+| True object velocities | 0.914 / 0.95 | 0.581 / 0.46 | 0.022 / 0.01 |
+| Free-space hinges removed | 0.570 / 1.00 | 0.489 / 0.90 | 0.365 / 0.74 |
+| Both | 0.577 / 1.00 | 0.514 / 0.90 | 0.445 / 0.78 |
+
+Motion errors are therefore not the main cause. Free-space hinges have no motion
+model, as in the paper. When a vehicle is predicted to enter space that was
+observed as free, their negative weights cancel its positive ones. Removing them
+restores recall but lowers precision, because nothing marks free space anymore.
+
+### Update time
+
+One update took 533 ms with the literal settings and 476 ms with link distance
+`2 r_c`, small noise, and incremental decay (3 runs each, single-threaded Python,
+first frame excluded). The paper reports about 70 ms in 2D with C++ on a laptop.

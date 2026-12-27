@@ -6,7 +6,14 @@ import pytest
 from scipy.optimize import minimize
 from scipy.special import expit
 
-from dhm.hilbert_map import HilbertMap, StaticMapConfig, gaussian_features, objective, train_sgd
+from dhm.hilbert_map import (
+    HilbertMap,
+    StaticMapConfig,
+    gaussian_features,
+    objective,
+    stable_rate,
+    train_sgd,
+)
 from dhm.metrics import f_measure
 from dhm.synthetic import SyntheticScene
 
@@ -95,3 +102,15 @@ def test_map_generalizes_to_held_out_beams_of_the_synthetic_scene(config):
 def test_invalid_labels_are_rejected(config):
     with pytest.raises(ValueError, match="labels"):
         HilbertMap.from_points(np.zeros((2, 2)), np.array([0, 1]), config, np.random.default_rng(0))
+
+
+def test_training_stays_stable_when_many_wide_hinges_overlap(config):
+    rng = np.random.default_rng(4)
+    points = rng.uniform(-1, 1, (1000, 2))
+    labels = np.where(points[:, 0] > 0, 1, -1)
+    means, covariances = rng.uniform(-3, 3, (300, 2)), np.tile(4 * np.eye(2), (300, 1, 1))
+    features = gaussian_features(points, means, covariances, 4.0)
+    assert stable_rate(features, config.batch_size) < 0.1 * config.learning_rate
+    weights = train_sgd(features, labels, np.zeros(300), config, rng)
+    start = objective(np.zeros(300), features, labels, config.lambda_1, config.lambda_2)
+    assert objective(weights, features, labels, config.lambda_1, config.lambda_2) < 0.3 * start

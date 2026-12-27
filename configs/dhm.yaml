@@ -1,0 +1,5 @@
+# Accumulated map. The paper does not specify warm_start; the choice is ARBITRARY.
+
+warm_start: true        # retrain from the propagated weights instead of zero
+weight_decay: paper     # "incremental" is not in the paper (docs/deviations.md)
+density_check: all      # hinges compared with new clusters; "same_class" is not in the paper

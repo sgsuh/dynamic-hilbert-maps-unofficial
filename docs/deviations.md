@@ -4,9 +4,8 @@ This file records every place where the implementation differs from the paper,
 resolves an ambiguity, or uses a value the paper does not report. Equation
 numbers refer to [arXiv:1912.02149v1](https://arxiv.org/abs/1912.02149).
 
-The synthetic data, the static map, motion estimation between two frames, the
-motion model, and uncertainty propagation are implemented so far. The accumulated
-map and future predictions are not.
+The whole method is implemented for planar motion. So far it has only been run on
+synthetic 2D data.
 
 ## Synthetic 2D data
 
@@ -35,7 +34,7 @@ synthetic scene with a separate noise seed.
 | Smallest cluster | Not given | Single points are kept (`min_points = 1`) |
 | Degenerate covariances | Not discussed, although Eq. (3) inverts them | `min_std^2 I` with `min_std = 0.1` m is added to every hinge covariance |
 | Kernel support | All `M` hinges in Eq. (2) | Values beyond a Mahalanobis distance of 4 (below 3.4e-4) are set to zero |
-| Classifier | SGD on Eq. (4) | Mini-batch SGD with a constant learning rate; L1 by soft thresholding |
+| Classifier | SGD on Eq. (4) | Mini-batch SGD with a constant learning rate, capped at an estimate of the stability limit; L1 by soft thresholding |
 | Bias term | None in Eq. (1) | None, so space far from all hinges has probability 0.5 |
 | Decision threshold | Not given | Occupied if the probability is above 0.5; unknown space counts as free |
 
@@ -107,9 +106,34 @@ Two causes add up, and neither depends on the unit of `dt`:
 - `rho` compares the full `P`, not its increase, with the cluster at every step,
   so the same uncertainty is charged repeatedly.
 
-Retraining on each new frame may restore weights in observed areas. The effect on
-the map must therefore be measured in the full pipeline before alternatives are
-added. Numbers are in [results.md](results.md).
+Retraining on each new frame restores the weights in observed areas, so the
+current map (`t* = 0`) is good, but predictions fail from the first step on.
+Numbers are in [results.md](results.md). Two options that are **not in the
+paper** reduce the problem. Neither is a default:
+
+- `weight_decay: incremental` in `configs/dhm.yaml` multiplies the weights by
+  the ratio of the new `rho` to the previous one, so each increase of `P` counts
+  once.
+- `process_noise` and `observation_noise` in `configs/motion.yaml` replace `r_c`.
+
+## Accumulated map
+
+| Topic | Paper | Here |
+|---|---|---|
+| Classifier weights and `omega` | Relation not stated | The same quantity: decay acts on the classifier weights |
+| Start of retraining | Not given | The propagated weights (`warm_start`), **arbitrary choice**; new hinges start at zero as in the IJRR 2018 paper |
+| Hinge density check | Nearest neighbor in `H_a`, without distinguishing free and occupied | Same by default; `density_check: same_class` compares each class separately |
+| Occupied clusters discarded by `n_c` | Only said to be ignored as objects | Not added to `H_a` either |
+| Several objects matching one | Not discussed | The closest one passes on its motion model; the others are only predicted from then on |
+| `H_p`, `H_c` | Hilbert maps | Only their clusters are used, so no classifier is trained for them |
+| Removal of old hinges | Not discussed | None are removed, so the map keeps growing |
+| Past queries | Mentioned as possible | Not implemented |
+
+### Observed issue with free space
+
+Free-space hinges never move or decay. They suppress any object predicted to
+enter space that was observed as free, whatever the quality of its motion model.
+The paper does not discuss this. No alternative is implemented yet.
 
 ## Open: not specified by the paper
 
@@ -118,5 +142,3 @@ arbitrary choice and labelled as such.
 
 - Time step `dt` for real data
 - How free-space points are sampled along each ray (for real data as well)
-- How the cluster weight `omega` relates to the classifier weight `w`, including
-  whether it initializes retraining

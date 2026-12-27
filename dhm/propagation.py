@@ -32,6 +32,7 @@ def propagate_clusters(
     motion: PlanarMotion,
     model: MotionModel,
     rotate_centers: bool = False,
+    previous_model: MotionModel | None = None,
 ) -> tuple[Clusters, np.ndarray]:
     """Move the clusters of one object by one time step, Eqs. (13) to (15).
 
@@ -41,6 +42,11 @@ def propagate_clusters(
     Eq. (13) only translates the centers, which is exact for a rotating object
     only at its centroid. ``rotate_centers`` also turns them about the centroid;
     this is not in the paper.
+
+    The paper multiplies the weights by ``rho``, which depends on the whole of P,
+    at every step. If ``previous_model`` is given, the weights are multiplied by
+    the ratio of the new ``rho`` to the previous one instead, so that each
+    increase of P counts once. This is not in the paper either.
     """
     dim = clusters.means.shape[1]
     c, s = np.cos(motion.yaw), np.sin(motion.yaw)
@@ -54,5 +60,7 @@ def propagate_clusters(
         center = clusters.means.mean(axis=0)
         means = (clusters.means - center) @ rotation.T + center + shift
     covariances = rotation @ clusters.covariances @ rotation.T
-    decayed = weights * decay_factors(covariances, model)
-    return Clusters(means, covariances), decayed
+    decay = decay_factors(covariances, model)
+    if previous_model is not None:
+        decay = decay / decay_factors(clusters.covariances, previous_model)
+    return Clusters(means, covariances), weights * decay
