@@ -46,12 +46,30 @@ def count(labels: np.ndarray, probabilities: np.ndarray) -> list[int]:
     return [np.sum(predicted & actual), predicted.sum(), actual.sum()]
 
 
-def run(scene, static, motion, config, horizons, case):
-    """Return counts of shape (2 methods, horizons, 3) and the mean DHM update time."""
+def free_space_variants(config: DhmConfig, half_lives: list[float]) -> dict[str, DhmConfig]:
+    """Return the configurations that differ only in how predictions treat free space."""
+    variants = {"DHM": config}
+    for half_life in half_lives:
+        variants[f"DHM, fade {half_life:g}"] = replace(config, free_half_life=half_life)
+    if half_lives:
+        variants["DHM, yield"] = replace(config, free_yields=True)
+    for half_life in half_lives:
+        variants[f"DHM, yield, fade {half_life:g}"] = replace(
+            config, free_yields=True, free_half_life=half_life
+        )
+    return variants
+
+
+def run(scene, static, motion, configs, horizons, whole_scene, case):
+    """Return counts of shape (1 + configs, horizons, 3) and the mean update time.
+
+    The first row is HM. The configurations must only differ in the free-space
+    options, which do not affect training, so all of them share one trained map.
+    """
     start, seed = case
     training, testing = replace(scene, seed=2 * seed), replace(scene, seed=2 * seed + 1)
     rng = np.random.default_rng([seed, start])
-    dynamic, times = DynamicHilbertMap(static, motion, config), []
+    dynamic, times = DynamicHilbertMap(static, motion, configs[0]), []
     for index in range(start, start + N_TRAINING_FRAMES):
         data = training.frame(index).labelled_points()
         begin = time.perf_counter()
@@ -59,13 +77,16 @@ def run(scene, static, motion, config, horizons, case):
         times.append(time.perf_counter() - begin)
     baseline = HilbertMap.from_points(*data, static, rng)
 
-    counts = np.zeros((2, len(horizons), 3), dtype=int)
+    counts = np.zeros((1 + len(configs), len(horizons), 3), dtype=int)
     for column, horizon in enumerate(horizons):
         points, labels = testing.frame(index + horizon).labelled_points()
-        area = in_dynamic_area(scene, points, index, index + max(horizons))
-        points, labels = points[area], labels[area]
+        if not whole_scene:
+            area = in_dynamic_area(scene, points, index, index + max(horizons))
+            points, labels = points[area], labels[area]
         counts[0, column] = count(labels, baseline.predict(points))
-        counts[1, column] = count(labels, dynamic.predict(points, horizon, scene.dt))
+        for row, config in enumerate(configs, start=1):
+            dynamic.config = config
+            counts[row, column] = count(labels, dynamic.predict(points, horizon, scene.dt))
     return counts, 1000 * np.mean(times[1:])
 
 
@@ -80,9 +101,20 @@ def main() -> None:
     parser.add_argument("--weight-decay", choices=["paper", "incremental"])
     parser.add_argument("--density-check", choices=["all", "same_class"])
     parser.add_argument("--no-warm-start", action="store_true")
+    parser.add_argument(
+        "--half-lives",
+        type=float,
+        nargs="+",
+        default=[],
+        help="also evaluate the free-space options with these half-lives (steps)",
+    )
     parser.add_argument("--horizons", type=int, nargs="+", default=[0, 1, 3, 5, 8, 10])
     parser.add_argument("--start-step", type=int, default=4, help="interval of starting frames")
+    parser.add_argument(
+        "--whole-scene", action="store_true", help="score all test points, not only dynamic areas"
+    )
     parser.add_argument("--seeds", type=int, default=5)
+    parser.add_argument("--first-seed", type=int, default=0)
     parser.add_argument("--workers", type=int, default=8)
     args = parser.parse_args()
 
@@ -103,8 +135,13 @@ def main() -> None:
         config = replace(config, warm_start=False)
 
     last_start = scene.n_frames - N_TRAINING_FRAMES - max(args.horizons)
-    cases = list(product(range(0, last_start + 1, args.start_step), range(args.seeds)))
-    shared = [repeat(x) for x in (scene, static, motion, config, args.horizons)]
+    seeds = range(args.first_seed, args.first_seed + args.seeds)
+    cases = list(product(range(0, last_start + 1, args.start_step), seeds))
+    variants = free_space_variants(config, args.half_lives)
+    shared = [
+        repeat(x)
+        for x in (scene, static, motion, list(variants.values()), args.horizons, args.whole_scene)
+    ]
     with ProcessPoolExecutor(args.workers) as executor:
         counts, times = zip(*executor.map(run, *shared, cases), strict=True)
     correct, predicted, actual = np.moveaxis(np.sum(counts, axis=0), -1, 0)
@@ -113,10 +150,16 @@ def main() -> None:
         f"{len(cases)} runs, link = {motion.link_distance_ratio:g} r_c, Q = {noise:g}, {config}, "
         f"update {np.mean(times):.0f} ms"
     )
-    print("| F-measure at t* = | " + " | ".join(map(str, args.horizons)) + " |")
-    print("|---" * (len(args.horizons) + 1) + "|")
-    for name, row in zip(("HM", "DHM"), 2 * correct / (predicted + actual), strict=True):
-        print(f"| {name} | " + " | ".join(f"{value:.3f}" for value in row) + " |")
+    tables = {
+        "F-measure": 2 * correct / (predicted + actual),
+        "Precision": correct / np.maximum(predicted, 1),
+        "Recall": correct / actual,
+    }
+    for title, table in tables.items():
+        print(f"\n| {title} at t* = | " + " | ".join(map(str, args.horizons)) + " |")
+        print("|---" * (len(args.horizons) + 1) + "|")
+        for name, row in zip(("HM", *variants), table, strict=True):
+            print(f"| {name} | " + " | ".join(f"{value:.3f}" for value in row) + " |")
 
 
 if __name__ == "__main__":

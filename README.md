@@ -24,7 +24,7 @@ not use their code.
 The method is implemented for planar motion and evaluated on a synthetic 2D
 scene. **The paper's prediction results are not reproduced:** followed literally,
 the dynamic map predicts worse than a static one there. Variants that are not in
-the paper do better for short horizons only. Real data have not been evaluated.
+the paper do better near moving objects. Real data have not been evaluated.
 Results are in [docs/results.md](docs/results.md).
 Differences from the paper and values it does not report are tracked in
 [docs/deviations.md](docs/deviations.md).

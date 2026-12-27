@@ -133,7 +133,21 @@ paper** reduce the problem. Neither is a default:
 
 Free-space hinges never move or decay. They suppress any object predicted to
 enter space that was observed as free, whatever the quality of its motion model.
-The paper does not discuss this. No alternative is implemented yet.
+The paper does not discuss this. Two options in `configs/dhm.yaml`, which are **not
+in the paper** and off by default, weaken free space in future predictions only.
+They never change the accumulated map:
+
+- `free_half_life` halves the weights of free-space hinges every given number of
+  steps, since old observations of free space become less reliable.
+- `free_yields` multiplies the weight of a free-space hinge by one minus the
+  increase of the largest object kernel at its center, compared with `t* = 0`.
+  Only arriving objects have an effect, not those that stay in place.
+
+### Observed issue with static structure
+
+Every object has a motion model, including walls, as in the paper. Changes in the
+visible part of a wall can look like motion, which displaces the wall in
+predictions ([results](results.md)). No alternative is implemented yet.
 
 ## Open: not specified by the paper
 

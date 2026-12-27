@@ -27,8 +27,12 @@ class DhmConfig:
     warm_start: bool
     weight_decay: str
     density_check: str
+    free_half_life: float | None
+    free_yields: bool
 
     def __post_init__(self) -> None:
+        if self.free_half_life is not None and self.free_half_life <= 0:
+            raise ValueError("free_half_life must be positive")
         if self.weight_decay not in ("paper", "incremental"):
             raise ValueError("weight_decay must be 'paper' or 'incremental'")
         if self.density_check not in ("all", "same_class"):
@@ -82,13 +86,27 @@ class AccumulatedMap:
             means[own], covariances[own] = moved.means, moved.covariances
         return AccumulatedMap(Clusters(means, covariances), weights, self.tracks, models)
 
-    def features(self, points: np.ndarray, cutoff: float):
-        """Return kernel values using ``Sigma' = Sigma + P``."""
+    def effective_covariances(self) -> np.ndarray:
+        """Return ``Sigma' = Sigma + P`` for every hinge."""
         covariances = self.clusters.covariances.copy()
         for track, model in self.models.items():
             own = self.tracks == track
             covariances[own] = effective_covariances(covariances[own], model)
-        return gaussian_features(points, self.clusters.means, covariances, cutoff)
+        return covariances
+
+    def features(self, points: np.ndarray, cutoff: float):
+        """Return kernel values using ``Sigma' = Sigma + P``."""
+        means = self.clusters.means
+        return gaussian_features(points, means, self.effective_covariances(), cutoff)
+
+    def object_coverage(self, points: np.ndarray, cutoff: float) -> np.ndarray:
+        """Return the largest kernel value of any object hinge at each point."""
+        own = self.tracks != STATIC
+        if not own.any() or len(points) == 0:
+            return np.zeros(len(points))
+        covariances = self.effective_covariances()[own]
+        kernels = gaussian_features(points, self.clusters.means[own], covariances, cutoff)
+        return kernels.max(axis=1).toarray().ravel()
 
 
 @dataclass(frozen=True)
@@ -211,7 +229,11 @@ class DynamicHilbertMap:
         )
 
     def forecast(self, steps: int, dt: float) -> AccumulatedMap:
-        """Return the accumulated map ``steps`` time steps after the last update."""
+        """Return the accumulated map ``steps`` time steps after the last update.
+
+        The options ``free_half_life`` and ``free_yields`` weaken hinges from free
+        space here, and only here: the accumulated map itself is not affected.
+        """
         if self.accumulated is None:
             raise RuntimeError("the map has not been updated yet")
         if steps < 0:
@@ -221,7 +243,22 @@ class DynamicHilbertMap:
             future = future.advance(
                 {}, dt, self.static.cluster_resolution, self.motion, self.config.weight_decay
             )
-        return future
+        return replace(future, weights=self._weaken_free_space(future, steps))
+
+    def _weaken_free_space(self, future: AccumulatedMap, steps: int) -> np.ndarray:
+        """Return the weights of ``future`` after the free-space options."""
+        weights = future.weights.copy()
+        free = future.tracks == STATIC
+        if self.config.free_half_life is not None:
+            weights[free] *= 0.5 ** (steps / self.config.free_half_life)
+        if self.config.free_yields and steps > 0:
+            # Only objects that arrive count. Free space next to an object that
+            # stays was observed together with it, so it remains valid.
+            centers, cutoff = future.clusters.means[free], self.static.kernel_cutoff
+            now = self.accumulated.object_coverage(centers, cutoff)
+            arrival = future.object_coverage(centers, cutoff) - now
+            weights[free] *= 1 - np.maximum(arrival, 0)
+        return weights
 
     def predict(self, points: np.ndarray, steps: int = 0, dt: float = 1.0) -> np.ndarray:
         """Return occupancy probabilities ``steps`` time steps after the last update."""

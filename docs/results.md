@@ -128,6 +128,41 @@ model, as in the paper. When a vehicle is predicted to enter space that was
 observed as free, their negative weights cancel its positive ones. Removing them
 restores recall but lowers precision, because nothing marks free space anymore.
 
+### Weakening free space in predictions
+
+Command: `python scripts/evaluate_prediction.py --link-ratio 2 --noise 0.001
+--weight-decay incremental --half-lives 8`. **None of these options are in the
+paper.** *Fade* halves free-space weights every 8 predicted steps; *yield* weakens
+them where an object is predicted to arrive. The half-life was chosen among 1, 2,
+4, and 8 with other noise seeds of the same scene, so it may be specific to it.
+
+| F-measure at `t*` =, dynamic areas | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| HM | 0.941 | 0.811 | 0.609 | 0.419 | 0.115 | 0.011 |
+| DHM (small noise, incremental decay) | 0.955 | 0.883 | 0.693 | 0.486 | 0.118 | 0.013 |
+| + fade | 0.955 | 0.886 | 0.742 | 0.609 | 0.335 | 0.200 |
+| + yield | 0.955 | 0.894 | 0.768 | 0.670 | 0.459 | 0.330 |
+| + fade and yield | 0.955 | 0.891 | 0.767 | 0.688 | 0.529 | 0.445 |
+
+- Fade and yield together raise recall at `t* = 10` from 0.009 to 0.494, and
+  precision from 0.019 to 0.405.
+- They only help together with the other two options. At `t* = 10` the F-measure
+  is 0.000 with the paper's decay, for either noise level, and 0.133 with
+  incremental decay and the paper's noise.
+
+Scored on **all test points of the scene** (`--whole-scene`):
+
+| F-measure at `t*` =, whole scene | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| HM | 0.948 | 0.917 | 0.854 | 0.794 | 0.700 | 0.656 |
+| DHM (small noise, incremental decay) | 0.966 | 0.932 | 0.850 | 0.771 | 0.658 | 0.593 |
+| + fade and yield | 0.966 | 0.925 | 0.849 | 0.791 | 0.708 | 0.666 |
+
+Here DHM is only about as good as HM from `t* = 3` on, which means that it
+predicts static structure worse. A likely cause was seen in single runs: the
+visible part of a wall changes as a vehicle's shadow moves along it, ICP takes
+this for motion, and walls were given speeds of 3 to 4.5 m/s.
+
 ### Update time
 
 One update took 533 ms with the literal settings and 476 ms with link distance

@@ -3,10 +3,13 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from scipy.special import expit
 
-from dhm.dhm import STATIC, DhmConfig, DynamicHilbertMap
+from dhm.clustering import Clusters
+from dhm.dhm import STATIC, AccumulatedMap, DhmConfig, DynamicHilbertMap
 from dhm.hilbert_map import StaticMapConfig
 from dhm.motion import MotionConfig
+from dhm.motion_model import MotionModel
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
 DT = 0.1
@@ -143,3 +146,63 @@ def test_misuse_is_rejected():
     track_object(dynamic, [0.0])
     with pytest.raises(ValueError, match="non-negative"):
         dynamic.predict(np.zeros((1, 2)), -1, DT)
+
+
+def vehicle_heading_into_free_space(**overrides):
+    """An object moving 0.4 m per frame towards space observed as free."""
+    dynamic = make_map(noise=1e-4, weight_decay="incremental", **overrides)
+    rng = np.random.default_rng(2)
+    grid = np.stack(np.meshgrid(np.arange(-4, 8, 0.1), np.arange(-1, 3, 0.1)), -1).reshape(-1, 2)
+    for x in 0.4 * np.arange(5):
+        points, _ = frame(x)
+        occupied = points[:90]
+        gap = np.abs(grid[:, None] - occupied).max(axis=2).min(axis=1)
+        free = grid[(gap > 0.1) & ~((grid[:, 0] < x) & (grid[:, 1] > 0))]
+        labels = np.concatenate([np.ones(90), -np.ones(len(free))])
+        dynamic.update(np.concatenate([occupied, free]), labels, DT, rng)
+    return dynamic
+
+
+def test_free_space_options_let_objects_enter_observed_free_space():
+    # One object hinge at x = 0 moves 1 m per step. Free hinges lie at x = 3,
+    # where it arrives after three steps, and at x = 10, which it never reaches.
+    means = np.array([[0.0, 0.0], [3.0, 0.0], [10.0, 0.0]])
+    clusters = Clusters(means, np.tile(0.04 * np.eye(2), (3, 1, 1)))
+    model = MotionModel(np.array([0, 0, 0, 10.0, 0, 0]), np.zeros((6, 6)))
+    state = AccumulatedMap(
+        clusters, np.array([2.0, -3.0, -3.0]), np.array([0, STATIC, STATIC]), {0: model}
+    )
+
+    def predict(**options):
+        dynamic = make_map(noise=1e-9, **options)
+        dynamic.accumulated = state
+        return dynamic.predict(means[1:], 3, DT)
+
+    literal = predict()
+    np.testing.assert_allclose(literal, expit([2.0 - 3.0, -3.0]), rtol=1e-3)
+    yielding = predict(free_yields=True)
+    np.testing.assert_allclose(yielding, expit([2.0, -3.0]), rtol=1e-3)
+    faded = predict(free_half_life=1.0)
+    np.testing.assert_allclose(faded, expit([2.0 - 3 / 8, -3 / 8]), rtol=1e-3)
+
+
+def test_free_space_options_only_change_free_hinges_of_forecasts():
+    literal = vehicle_heading_into_free_space()
+    options = {"free_half_life": 2.0, "free_yields": True}
+    dynamic = vehicle_heading_into_free_space(**options)
+    np.testing.assert_array_equal(dynamic.accumulated.weights, literal.accumulated.weights)
+    np.testing.assert_array_equal(dynamic.forecast(0, DT).weights, literal.accumulated.weights)
+    changed, reference = dynamic.forecast(4, DT), literal.forecast(4, DT)
+    free = reference.tracks == STATIC
+    np.testing.assert_array_equal(changed.weights[~free], reference.weights[~free])
+    ratio = changed.weights[free] / reference.weights[free]
+    assert ratio.max() == pytest.approx(0.25)  # two half-lives where no object arrives
+    assert ratio.min() < 0.05  # almost nothing is left where the object arrives
+
+
+def test_free_space_does_not_yield_to_an_object_that_stays():
+    dynamic = make_map(noise=1e-6, free_yields=True)
+    track_object(dynamic, [0.0] * 4)
+    free = dynamic.accumulated.tracks == STATIC
+    weights = dynamic.accumulated.weights[free]
+    np.testing.assert_allclose(dynamic.forecast(3, DT).weights[free], weights, rtol=0.05)
