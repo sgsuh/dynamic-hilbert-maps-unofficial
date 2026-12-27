@@ -1,0 +1,16 @@
+# Local agent instructions (not tracked)
+CLAUDE.md
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Datasets and experiment outputs
+/data/
+/outputs/
+
+# Local compose overrides
+.env
