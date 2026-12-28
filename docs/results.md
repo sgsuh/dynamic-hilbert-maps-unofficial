@@ -685,3 +685,28 @@ estimated motion therefore carries little information, whichever version is used
 
 With the options, SGD and clustering (1.0 to 1.3 s each) are now the slowest stages,
 followed by the features (0.9 s).
+
+### Clustering without a loop over the seeds
+
+`quick_means` visited one seed after the other. It now finds all pairs of points within
+the outer radius at once, chooses the seeds in a few rounds (a point is a seed if every
+earlier point within the inner radius is ruled out), and computes the statistics of all
+clusters together. "Before" is the state with all objects aligned at once:
+
+| ms, fifth update | 2D, literal | 2D, with options | 0017, literal | 0017, with options | 0005, literal | 0005, with options |
+|---|---|---|---|---|---|---|
+| Clustering before | 132 | 127 | 1127 | 1160 | 1035 | 1016 |
+| Clustering after | 11 | 11 | 170 | 190 | 237 | 235 |
+| Update before | 322 | 253 | 6154 | 3895 | 12866 | 4259 |
+| Update after | 197 | 137 | 5147 | 2728 | 12147 | 3512 |
+
+The results are bit for bit the same: the clusters of the occupied and the free points of
+one scan of each drive and of the synthetic scene with three sets of radii, and the whole
+map and its predictions at `t* = 0` and `t* = 10` after five KITTI updates with both
+settings. The pairs are held in memory (about 3 million for a KITTI scan), which would
+become a problem for clouds with thousands of points within one radius.
+
+Compared to the first measurement, an update with the options takes a third of the time in
+2D and about a quarter on KITTI. The slowest stages are now SGD (1.0 to 1.4 s) and the
+features (0.9 s); with the literal settings also the propagation of the many objects
+(0.8 to 1.0 s).

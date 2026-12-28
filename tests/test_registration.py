@@ -6,10 +6,10 @@ import pytest
 from scipy.spatial import cKDTree
 
 from dhm.association import compare_places
+from dhm.groups import PointGroups
 from dhm.motion import MotionConfig, MotionEvidence, estimate_motion
 from dhm.registration import (
     IcpConfig,
-    PointGroups,
     RigidTransform,
     fit_rigid,
     fit_rigid_sparse,
