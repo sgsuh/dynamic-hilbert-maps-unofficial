@@ -67,7 +67,8 @@ def run(scene, static, motion, configs, horizons, whole_scene, case):
     options, which do not affect training, so all of them share one trained map.
     """
     start, seed = case
-    training, testing = replace(scene, seed=2 * seed), replace(scene, seed=2 * seed + 1)
+    training = replace(scene, seed=2 * seed)
+    testing = replace(scene, seed=2 * seed + 1, n_free_beams=None)
     rng = np.random.default_rng([seed, start])
     dynamic, times = DynamicHilbertMap(static, motion, configs[0]), []
     for index in range(start, start + N_TRAINING_FRAMES):
@@ -99,6 +100,7 @@ def add_model_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--matching", choices=["closest", "grouped"])
     parser.add_argument("--moving-share", type=float, help="override moving_share")
     parser.add_argument("--moving-history", type=int, help="override moving_history")
+    parser.add_argument("--resting-share", type=float, help="override resting_share")
     parser.add_argument("--noise", type=float, help="override Q = R (default: r_c)")
     parser.add_argument("--weight-decay", choices=["paper", "incremental"])
     parser.add_argument("--density-check", choices=["all", "same_class"])
@@ -124,6 +126,8 @@ def load_models(args: argparse.Namespace) -> tuple[StaticMapConfig, MotionConfig
         motion = replace(motion, matching=args.matching)
     if args.moving_share:
         motion = replace(motion, moving_share=args.moving_share)
+    if args.resting_share:
+        motion = replace(motion, resting_share=args.resting_share)
     if args.moving_history:
         motion = replace(motion, moving_history=args.moving_history)
     if args.noise:

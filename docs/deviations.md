@@ -170,7 +170,7 @@ predictions ([results](results.md)). The options below address this.
 
 ### Options for segmentation and static structure
 
-Two options in `configs/motion.yaml` are **not in the paper** and off by default:
+Three options in `configs/motion.yaml` are **not in the paper** and off by default:
 
 - `matching: grouped` matches objects both from the earlier to the later frame and
   back, and joins everything connected by a match. The parts of an object that
@@ -181,8 +181,15 @@ Two options in `configs/motion.yaml` are **not in the paper** and off by default
   another frame has a free cluster within `r_c` of it, but no occupied one. Places
   that were hidden count neither way, so a changing shadow on a wall is no evidence
   of motion. The comparison covers the last `moving_history` frames, because slow
-  objects move by less than `r_c` per frame. An object without free space observed
-  around it is taken to be at rest.
+  objects move by less than `r_c` per frame. Used alone, it takes an object without
+  free space observed around it to be at rest, which is wrong for distant objects
+  ([analysis](results.md#why-the-stationary-test-holds-the-van)).
+- `resting_share` refines `moving_share`: an object is only held at rest if, in every
+  compared frame, at least this share of its places was also occupied. The larger
+  share of two directions counts: old places that are occupied now, and new places
+  that were occupied then. If there is evidence for neither rest nor motion, the
+  measured motion is used as if there were no test.
 
-The share of 0.05 used in the results and the history of 4 frames are **arbitrary
-choices**. The share was picked among 0.02, 0.05, and 0.1 on the synthetic scene.
+The values used in the results, 0.05 for `moving_share`, 0.8 for `resting_share`, and
+4 frames, are **arbitrary choices**. `moving_share` was picked among 0.02, 0.05, and
+0.1, and `resting_share` among 0.5, 0.7, 0.8, 0.9, and 0.95, on synthetic scenes.

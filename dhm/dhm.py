@@ -11,7 +11,7 @@ import yaml
 from scipy.spatial import cKDTree
 from scipy.special import expit
 
-from dhm.association import NO_MATCH, NO_OBJECT, associate_objects, contradicted
+from dhm.association import NO_MATCH, NO_OBJECT, associate_objects, compare_places
 from dhm.clustering import Clusters
 from dhm.hilbert_map import StaticMapConfig, extract_hinges, gaussian_features, train_sgd
 from dhm.motion import MotionConfig, MotionEvidence, estimate_motion
@@ -242,9 +242,9 @@ class DynamicHilbertMap:
             objects = np.full(len(old.means), NO_OBJECT)
             in_object = old.segments != NO_OBJECT
             objects[in_object] = sources[old.segments[in_object]]
-            left.append(MotionEvidence(objects, contradicted(old.means, means, free, radius)))
+            left.append(MotionEvidence(objects, *compare_places(old.means, means, free, radius)))
             entered.append(
-                MotionEvidence(segments, contradicted(means, old.means, old.free, radius))
+                MotionEvidence(segments, *compare_places(means, old.means, old.free, radius))
             )
         return left, entered
 

@@ -111,7 +111,9 @@ def test_default_scene_has_moving_vehicles_and_occlusion(scene):
     assert counts[-1, 0] > 0
 
 
-def test_default_scene_vehicles_never_overlap_other_objects(scene):
+@pytest.mark.parametrize("name", ["synthetic_2d.yaml", "synthetic_2d_far.yaml"])
+def test_vehicles_never_overlap_other_objects(name):
+    scene = SyntheticScene.from_yaml(CONFIG.with_name(name))
     for index in range(scene.n_frames):
         time = index * scene.dt
         for i, box in enumerate(scene.objects):
@@ -138,3 +140,18 @@ def test_labelled_points_can_be_split_by_beam(scene):
     x, y = frame.directions[mask].T
     cross = np.abs(offsets[:, :1] * y - offsets[:, 1:] * x)
     assert cross.min(axis=1).max() < 1e-9
+
+
+def test_free_space_can_be_limited_to_some_beams(scene):
+    full, sparse = scene.frame(0), replace(scene, n_free_beams=20).frame(0)
+    np.testing.assert_array_equal(full.occupied, sparse.occupied)
+    assert len(np.unique(sparse.free_beams)) <= 20
+    # Every free point still lies on the beam it is assigned to.
+    offsets = sparse.free - sparse.origin
+    np.testing.assert_allclose(
+        offsets / np.linalg.norm(offsets, axis=1, keepdims=True),
+        sparse.directions[sparse.free_beams],
+        atol=1e-9,
+    )
+    with pytest.raises(ValueError, match="n_free_beams"):
+        replace(scene, n_free_beams=0)

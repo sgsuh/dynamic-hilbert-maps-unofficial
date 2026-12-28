@@ -20,7 +20,7 @@ from dhm.synthetic import SyntheticScene
 
 
 def run(scene, models, case):
-    """Return rows of (is dynamic, velocity error, number of clusters), one per track."""
+    """Return rows of (object index, velocity error, number of clusters), one per track."""
     start, seed = case
     static, motion, config = models
     # The classifier has no influence on motion, so it is not trained.
@@ -36,9 +36,9 @@ def run(scene, models, case):
     for track, model in state.models.items():
         own = (state.tracks == track) & (state.tracks != STATIC) & (distance < 0.25)
         if own.any():
-            box = scene.objects[np.bincount(owners[own]).argmax()]
-            error = np.linalg.norm(model.state[3:5] - np.array(box.velocity))
-            rows.append((box.is_dynamic, error, own.sum()))
+            owner = np.bincount(owners[own]).argmax()
+            error = np.linalg.norm(model.state[3:5] - np.array(scene.objects[owner].velocity))
+            rows.append((owner, error, own.sum()))
     return rows
 
 
@@ -71,8 +71,11 @@ def main() -> None:
         results = list(executor.map(run, repeat(scene), repeat(load_models(args)), cases))
     rows = np.array([row for result in results for row in result])
     print("| Objects | tracks | median error (m/s) | mean error (m/s) |\n|---|---|---|---|")
-    for name, dynamic in (("moving", 1), ("static", 0)):
-        _, errors, sizes = rows[rows[:, 0] == dynamic].T
+    moving = [k for k, box in enumerate(scene.objects) if box.is_dynamic]
+    groups = {"moving": moving, "static": np.setdiff1d(range(len(scene.objects)), moving)}
+    groups |= {scene.objects[k].name: [k] for k in moving}
+    for name, members in groups.items():
+        _, errors, sizes = rows[np.isin(rows[:, 0], members)].T
         order = np.argsort(errors)
         half = np.searchsorted(np.cumsum(sizes[order]), sizes.sum() / 2)
         mean = np.average(errors, weights=sizes)

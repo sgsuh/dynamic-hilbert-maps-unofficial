@@ -153,7 +153,11 @@ class Frame:
 
 @dataclass(frozen=True)
 class SyntheticScene:
-    """Boxes observed by a static LiDAR at a fixed frame interval."""
+    """Boxes observed by a static LiDAR at a fixed frame interval.
+
+    If ``n_free_beams`` is set, free space is only sampled along that many randomly
+    drawn beams per frame, like ``free_rays`` in the KITTI preprocessing.
+    """
 
     objects: tuple[Box, ...]
     lidar: Lidar
@@ -161,10 +165,13 @@ class SyntheticScene:
     dt: float
     n_frames: int
     seed: int = 0
+    n_free_beams: int | None = None
 
     def __post_init__(self) -> None:
         if self.dt <= 0 or self.n_frames < 1:
             raise ValueError("dt and n_frames must be positive")
+        if self.n_free_beams is not None and not 0 < self.n_free_beams <= self.lidar.n_beams:
+            raise ValueError("n_free_beams must be between 1 and the number of beams")
 
     @classmethod
     def from_yaml(cls, path: str | Path) -> SyntheticScene:
@@ -212,7 +219,12 @@ class SyntheticScene:
         hit = true_ranges <= self.lidar.max_range
         noise = rng.normal(0, self.lidar.range_noise_std, len(directions))
         ranges = np.where(hit, np.maximum(true_ranges + noise, 0), self.lidar.max_range)
-        free, free_beams = sample_free_points(origin, directions, ranges, hit, self.free_space, rng)
+        beams = np.arange(len(directions))
+        if self.n_free_beams is not None:
+            beams = rng.choice(beams, self.n_free_beams, replace=False)
+        free, rows = sample_free_points(
+            origin, directions[beams], ranges[beams], hit[beams], self.free_space, rng
+        )
         return Frame(
             time=time,
             origin=origin,
@@ -220,7 +232,7 @@ class SyntheticScene:
             ranges=ranges,
             object_ids=np.where(hit, nearest, NO_HIT),
             free=free,
-            free_beams=free_beams,
+            free_beams=beams[rows],
         )
 
     def __iter__(self) -> Iterator[Frame]:

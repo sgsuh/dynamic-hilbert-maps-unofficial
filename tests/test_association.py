@@ -5,7 +5,7 @@ from dhm.association import (
     NO_OBJECT,
     Association,
     associate_objects,
-    contradicted,
+    compare_places,
     group_objects,
     segment_objects,
 )
@@ -63,10 +63,12 @@ def test_groups_contain_all_parts_of_a_split_object():
     assert len({sources[0], sources[1], sources[3], targets[3]}) == 4
 
 
-def test_only_places_observed_as_free_are_contradicted():
+def test_places_are_occupied_free_or_hidden():
     means = np.array([[0.0, 0], [1, 0], [2, 0], [3, 0]])
     occupied, free = np.array([[0.1, 0], [1.1, 0]]), np.array([[1.0, 0.2], [2, 0.1]])
     # Still occupied; both nearby; free; hidden.
-    result = contradicted(means, occupied, free, 0.25)
-    np.testing.assert_array_equal(result, [False, False, True, False])
-    assert not contradicted(means, occupied, np.empty((0, 2)), 0.25).any()
+    is_occupied, is_free = compare_places(means, occupied, free, 0.25)
+    np.testing.assert_array_equal(is_occupied, [True, True, False, False])
+    np.testing.assert_array_equal(is_free, [False, False, True, False])
+    is_occupied, is_free = compare_places(means, np.empty((0, 2)), np.empty((0, 2)), 0.25)
+    assert not is_occupied.any() and not is_free.any()

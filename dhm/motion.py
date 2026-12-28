@@ -29,6 +29,7 @@ class MotionConfig:
     matching: str
     moving_share: float | None
     moving_history: int
+    resting_share: float | None
     icp: IcpConfig
     motion_model: MotionModelConfig
     rotate_centers: bool
@@ -38,6 +39,10 @@ class MotionConfig:
             raise ValueError("matching must be 'closest' or 'grouped'")
         if self.moving_share is not None and not 0 < self.moving_share <= 1:
             raise ValueError("moving_share must be in (0, 1]")
+        if self.resting_share is not None and self.moving_share is None:
+            raise ValueError("resting_share needs moving_share")
+        if self.resting_share is not None and not 0 < self.resting_share <= 1:
+            raise ValueError("resting_share must be in (0, 1]")
         if self.moving_history < 1:
             raise ValueError("moving_history must be at least 1")
 
@@ -56,18 +61,32 @@ class MotionConfig:
 
 @dataclass(frozen=True)
 class MotionEvidence:
-    """Clusters of numbered objects, and whether each one is contradicted.
+    """Clusters of numbered objects, and what another frame shows at their places.
 
-    See :func:`dhm.association.contradicted`.
+    See :func:`dhm.association.compare_places`.
     """
 
     objects: np.ndarray
-    contradicted: np.ndarray
+    occupied: np.ndarray
+    free: np.ndarray
 
-    def share(self, members: np.ndarray) -> float:
-        """Return the contradicted share of the clusters of some objects."""
+    def shares(self, members: np.ndarray) -> tuple[float, float]:
+        """Return the shares of the clusters of some objects at occupied and free places."""
         own = np.isin(self.objects, members)
-        return float(self.contradicted[own].mean()) if own.any() else 0.0
+        if not own.any():
+            return 0.0, 0.0
+        return float(self.occupied[own].mean()), float(self.free[own].mean())
+
+
+def _is_at_rest(evidence, members, targets, config: MotionConfig) -> bool:
+    """Decide from the evidence whether a group of objects is at rest."""
+    for left, entered in zip(*evidence, strict=True):  # one pair per compared frame
+        occupied, free = zip(left.shares(members), entered.shares(targets), strict=True)
+        if max(free) >= config.moving_share:
+            return False
+        if config.resting_share is not None and max(occupied) < config.resting_share:
+            return False
+    return True
 
 
 def estimate_motion(
@@ -81,8 +100,10 @@ def estimate_motion(
     """Associate objects and align each matched pair; unmatched ones give ``None``.
 
     ``evidence`` is needed for ``moving_share`` only. It holds what other frames
-    show about the places of the source objects and of the target objects. A group
-    stays at rest unless one of these comparisons contradicts enough clusters.
+    show about the places of the source objects and of the target objects, with one
+    element per compared frame in both lists. A group is not held at rest if any frame
+    shows enough of its places as free. With ``resting_share``, every frame must also
+    show enough of its places as occupied.
     """
     association = associate_objects(
         source_means, source_objects, target_means, target_objects, config.association_distance
@@ -110,12 +131,7 @@ def estimate_motion(
         )
         source = np.isin(source_objects, members)
         target = np.isin(target_objects, targets)
-        moves = config.moving_share is None or any(
-            item.share(own) >= config.moving_share
-            for items, own in zip(evidence, (members, targets), strict=True)
-            for item in items
-        )
-        if not moves:
+        if config.moving_share is not None and _is_at_rest(evidence, members, targets, config):
             transform = RigidTransform.identity(source_means.shape[1])
         else:
             transform = sparse_icp(source_means[source], target_means[target], config.icp)

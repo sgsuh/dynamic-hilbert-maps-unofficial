@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from dhm.association import contradicted
+from dhm.association import compare_places
 from dhm.motion import MotionConfig, MotionEvidence, estimate_motion
 from dhm.registration import (
     IcpConfig,
@@ -165,8 +165,8 @@ def test_moving_share_separates_hidden_from_vacated_places(config):
     checked = replace(config, moving_share=0.05)
 
     def evidence(free):
-        left = MotionEvidence(objects[0], contradicted(wall, visible, free, 0.25))
-        entered = MotionEvidence(objects[1], contradicted(visible, wall, nothing, 0.25))
+        left = MotionEvidence(objects[0], *compare_places(wall, visible, free, 0.25))
+        entered = MotionEvidence(objects[1], *compare_places(visible, wall, nothing, 0.25))
         return [left], [entered]
 
     def shift(motion_config, free):
@@ -178,5 +178,36 @@ def test_moving_share_separates_hidden_from_vacated_places(config):
     assert shift(config, nothing) > 0.3
     assert shift(checked, nothing) == 0
     assert shift(checked, vacated) == pytest.approx(shift(config, vacated))
+    # Two thirds of the places are still occupied, and all of those seen now were before.
+    confirmed = replace(checked, resting_share=0.9)
+    assert shift(confirmed, nothing) == 0
     with pytest.raises(ValueError, match="moving_share"):
         estimate_motion(wall, objects[0], visible, objects[1], checked)
+
+
+def test_resting_share_does_not_hold_objects_without_evidence(config):
+    # The object leaves its place, but no free space was observed anywhere.
+    source = np.stack([np.arange(0, 2, 0.2), np.zeros(10)], axis=1)
+    target, objects, nothing = source + [0, 0.6], np.zeros(10, dtype=int), np.empty((0, 2))
+    moved = (
+        [MotionEvidence(objects, *compare_places(source, target, nothing, 0.25))],
+        [MotionEvidence(objects, *compare_places(target, source, nothing, 0.25))],
+    )
+    same = (
+        [MotionEvidence(objects, *compare_places(source, source, nothing, 0.25))],
+        [MotionEvidence(objects, *compare_places(target, target, nothing, 0.25))],
+    )
+
+    def shift(evidence, **options):
+        options = replace(config, moving_share=0.05, **options)
+        _, transforms = estimate_motion(source, objects, target, objects, options, evidence)
+        return transforms[0].displacement(source.mean(axis=0))
+
+    np.testing.assert_allclose(shift(moved), [0, 0])
+    np.testing.assert_allclose(shift(moved, resting_share=0.8), [0, 0.6], atol=0.02)
+    np.testing.assert_allclose(shift(same, resting_share=0.8), [0, 0])
+    # A single earlier frame that does not confirm the places is enough.
+    both = same[0] + moved[0], same[1] + moved[1]
+    np.testing.assert_allclose(shift(both, resting_share=0.8), [0, 0.6], atol=0.02)
+    with pytest.raises(ValueError, match="resting_share"):
+        replace(config, resting_share=0.8)

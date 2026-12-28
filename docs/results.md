@@ -467,3 +467,61 @@ the cause. "Others" are the segments outside the moving labels above 0.5 m/s:
   cases had evidence for neither rest nor motion.
 - The F-measure was not recomputed, so it is not shown that the wrong holds explain
   all of its decrease in 0005.
+
+### Holding only confirmed objects at rest
+
+`resting_share` ([description](deviations.md#options-for-segmentation-and-static-structure))
+addresses this defect. It was developed on `configs/synthetic_2d_far.yaml`, a scene with
+vehicles up to 43 m away, where free space is sampled along 72 of 1441 beams to imitate
+the sparse free space of KITTI. The results below use 5 seeds that were not used to
+choose the options (20 to 24) and a link distance of 2 r_c. KITTI was not used, and
+the option **has not been evaluated on KITTI yet**.
+
+Mean velocity error after five frames in m/s, from `scripts/evaluate_tracking.py`:
+
+| Distant scene | None | `grouped` | + `moving_share` 0.05 | + `resting_share` 0.8 |
+|---|---|---|---|---|
+| Leaving vehicle, 7.5 m/s | 1.40 | 0.39 | 1.05 | 0.39 |
+| Crossing vehicle, 7.5 m/s | 1.78 | 1.83 | 2.84 | 1.93 |
+| Near vehicle, 4.5 m/s | 0.47 | 0.19 | 0.34 | 0.19 |
+| Slow object, 1.5 m/s | 0.22 | 0.22 | 0.86 | 0.23 |
+| Static objects | 1.89 | 1.88 | 0.00 | 0.08 |
+
+In the original scene `resting_share` leaves the errors of the vehicles unchanged and
+raises that of static objects from 0.02 to 0.08 (1.11 with `grouped` alone).
+
+F-measure, `--link-ratio 2 --noise 0.001 --weight-decay incremental --density-check
+same_class`:
+
+| t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **Distant scene, near moving objects** | | | | | | |
+| HM | 0.771 | 0.447 | 0.321 | 0.215 | 0.117 | 0.055 |
+| DHM | 0.800 | 0.771 | 0.712 | 0.666 | 0.599 | 0.549 |
+| DHM, `grouped` | 0.802 | 0.777 | 0.721 | 0.676 | 0.609 | 0.555 |
+| + `moving_share` | 0.769 | 0.733 | 0.645 | 0.578 | 0.500 | 0.438 |
+| + `resting_share` | 0.796 | 0.771 | 0.715 | 0.666 | 0.600 | 0.543 |
+| **Distant scene, whole scene** | | | | | | |
+| HM | 0.852 | 0.767 | 0.722 | 0.680 | 0.649 | 0.634 |
+| DHM | 0.866 | 0.851 | 0.813 | 0.778 | 0.723 | 0.694 |
+| DHM, `grouped` | 0.868 | 0.855 | 0.820 | 0.786 | 0.731 | 0.700 |
+| + `moving_share` | 0.857 | 0.843 | 0.808 | 0.780 | 0.740 | 0.718 |
+| + `resting_share` | 0.866 | 0.855 | 0.829 | 0.806 | 0.767 | 0.746 |
+| **Original scene, whole scene** | | | | | | |
+| HM | 0.951 | 0.916 | 0.854 | 0.792 | 0.702 | 0.657 |
+| DHM | 0.968 | 0.929 | 0.845 | 0.768 | 0.660 | 0.596 |
+| DHM, `grouped` | 0.968 | 0.948 | 0.875 | 0.803 | 0.692 | 0.628 |
+| + `moving_share` | 0.970 | 0.951 | 0.892 | 0.839 | 0.765 | 0.736 |
+| + `resting_share` | 0.970 | 0.951 | 0.892 | 0.838 | 0.763 | 0.734 |
+
+- The distant scene reproduces the defect: `moving_share` alone lowers the F-measure
+  near moving objects, by 0.12 at `t* = 10`. `resting_share` recovers most of it.
+- Near moving objects, it stays up to 0.012 below `grouped` alone. Vehicles seen from
+  the side slide along themselves, so most of their places stay occupied and some are
+  still held at rest.
+- Requiring the confirmation in only one of the compared frames left slow objects
+  held at rest, even with a share of 0.95.
+- Counting only observed places in `moving_share` made no further difference, so this
+  was not added.
+- Static structure in KITTI is less regular than these walls, so fewer of its places
+  may be confirmed and more spurious motion may remain there.

@@ -94,17 +94,19 @@ def group_objects(forward: Association, backward: Association) -> tuple[np.ndarr
     return groups[:n_sources], groups[n_sources:]
 
 
-def contradicted(
+def compare_places(
     means: np.ndarray, occupied: np.ndarray, free: np.ndarray, radius: float
-) -> np.ndarray:
-    """Return a mask of clusters whose location is free in another frame.
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return masks of clusters whose place is occupied or free in another frame.
 
-    That is the case if a free cluster of the other frame lies within ``radius``,
-    but no occupied one. Hidden locations have neither and are not contradicted.
+    A place is occupied if an occupied cluster of the other frame lies within
+    ``radius``, and free if only a free one does. Hidden places are neither.
     """
-    if len(means) == 0 or len(free) == 0:
-        return np.zeros(len(means), dtype=bool)
-    is_free = cKDTree(free).query(means)[0] < radius
-    if len(occupied) == 0:
-        return is_free
-    return is_free & (cKDTree(occupied).query(means)[0] > radius)
+
+    def near(others: np.ndarray) -> np.ndarray:
+        if len(means) == 0 or len(others) == 0:
+            return np.zeros(len(means), dtype=bool)
+        return cKDTree(others).query(means)[0] <= radius
+
+    is_occupied = near(occupied)
+    return is_occupied, near(free) & ~is_occupied

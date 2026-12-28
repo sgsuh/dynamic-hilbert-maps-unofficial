@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 from scipy.spatial import cKDTree
 
-from dhm.association import NO_MATCH, NO_OBJECT, contradicted
+from dhm.association import NO_MATCH, NO_OBJECT, compare_places
 from dhm.clustering import quick_means
 from dhm.hilbert_map import StaticMapConfig
 from dhm.motion import MotionConfig, MotionEvidence, estimate_motion
@@ -53,8 +53,8 @@ def evaluate_seed(scene, static, motion, seed: int) -> dict[str, list]:
                 rows["dropped"].append(np.mean(own == NO_OBJECT))
         start = time.perf_counter()
         evidence = (
-            [MotionEvidence(labels, contradicted(means, next_means, next_free, radius))],
-            [MotionEvidence(next_labels, contradicted(next_means, means, free, radius))],
+            [MotionEvidence(labels, *compare_places(means, next_means, next_free, radius))],
+            [MotionEvidence(next_labels, *compare_places(next_means, means, free, radius))],
         )
         association, transforms = estimate_motion(
             means,

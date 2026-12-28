@@ -208,10 +208,13 @@ def test_free_space_does_not_yield_to_an_object_that_stays():
     np.testing.assert_allclose(dynamic.forecast(3, DT).weights[free], weights, rtol=0.05)
 
 
+@pytest.mark.parametrize("resting_share", [None, 0.8])
 @pytest.mark.parametrize("speed", [1.0, 2.0, 4.0])
-def test_motion_options_track_slow_and_fast_objects(speed):
+def test_motion_options_track_slow_and_fast_objects(speed, resting_share):
     dynamic = make_map(noise=1e-3)
-    dynamic.motion = replace(dynamic.motion, matching="grouped", moving_share=0.05)
+    dynamic.motion = replace(
+        dynamic.motion, matching="grouped", moving_share=0.05, resting_share=resting_share
+    )
     rng = np.random.default_rng(1)
     for x in speed * DT * np.arange(10):
         points, labels = frame(x)
