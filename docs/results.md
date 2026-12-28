@@ -321,7 +321,7 @@ decline is unexplained; surfaces that become visible later are one possible reas
 ## Options for segmentation and static structure
 
 Synthetic scene, 3 noise seeds that were not used to choose the options (10 to 12).
-Neither option has been evaluated on KITTI yet. The options are described in
+KITTI results follow [below](#the-same-options-on-kitti). The options are described in
 [deviations.md](deviations.md#options-for-segmentation-and-static-structure).
 
 Velocity errors after five frames, median / mean in m/s, from
@@ -362,3 +362,69 @@ incremental --density-check same_class --whole-scene`:
 - `grouped` helps moving objects only at a link distance of r_c, where they
   split often. At 2 r_c the vehicles of this scene are rarely split, so the case
   that motivated it, cars at 2 r_c in KITTI, is not tested here.
+
+### The same options on KITTI
+
+Same protocol as [KITTI predictions](#kitti-predictions), with the values above kept
+fixed (`moving_share` 0.05, 4 earlier frames, link distance 2 r_c). "DHM" is "with
+options" there. The two drives are **not independent test data**: the options were
+designed after analysing the errors on them. One random seed.
+
+F-measure near moving objects:
+
+| t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **0017, static sensor** | | | | | | |
+| HM | 0.715 | 0.478 | 0.079 | 0.000 | 0.000 | 0.000 |
+| DHM | 0.764 | 0.684 | 0.599 | 0.468 | 0.324 | 0.213 |
+| DHM, `grouped` | 0.787 | 0.740 | 0.684 | 0.565 | 0.398 | 0.298 |
+| DHM, `moving_share` | 0.766 | 0.682 | 0.596 | 0.467 | 0.324 | 0.217 |
+| DHM, both | 0.787 | 0.740 | 0.683 | 0.565 | 0.395 | 0.291 |
+| Paper, DHM | 0.858 | | | | | 0.649 |
+| **0005, moving sensor** | | | | | | |
+| HM | 0.658 | 0.445 | 0.180 | 0.128 | 0.081 | 0.071 |
+| DHM | 0.710 | 0.668 | 0.564 | 0.440 | 0.294 | 0.233 |
+| DHM, `grouped` | 0.713 | 0.681 | 0.601 | 0.499 | 0.347 | 0.277 |
+| DHM, `moving_share` | 0.711 | 0.665 | 0.567 | 0.465 | 0.314 | 0.257 |
+| DHM, both | 0.709 | 0.674 | 0.585 | 0.481 | 0.330 | 0.272 |
+| Paper, DHM | 0.837 | | | | | 0.625 |
+
+F-measure over the whole scene (`--whole-scene`):
+
+| t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **0017, static sensor** | | | | | | |
+| HM | 0.681 | 0.660 | 0.606 | 0.583 | 0.571 | 0.566 |
+| DHM | 0.704 | 0.680 | 0.647 | 0.611 | 0.550 | 0.513 |
+| DHM, `grouped` | 0.743 | 0.741 | 0.724 | 0.696 | 0.638 | 0.598 |
+| DHM, `moving_share` | 0.749 | 0.743 | 0.728 | 0.707 | 0.659 | 0.627 |
+| DHM, both | 0.751 | 0.751 | 0.741 | 0.722 | 0.673 | 0.640 |
+| **0005, moving sensor** | | | | | | |
+| HM | 0.762 | 0.752 | 0.723 | 0.700 | 0.654 | 0.621 |
+| DHM | 0.794 | 0.752 | 0.698 | 0.660 | 0.611 | 0.576 |
+| DHM, `grouped` | 0.809 | 0.802 | 0.776 | 0.743 | 0.692 | 0.656 |
+| DHM, `moving_share` | 0.806 | 0.799 | 0.771 | 0.732 | 0.674 | 0.640 |
+| DHM, both | 0.807 | 0.801 | 0.775 | 0.739 | 0.681 | 0.647 |
+
+Velocity after five scans, from a one-off script that is not in the repository.
+Errors are for the largest segment of each labelled mover (median / mean, m/s).
+"Others" are the segments of the last scan outside the moving labels:
+
+| | None | `grouped` | `moving_share` | Both |
+|---|---|---|---|---|
+| 0017, cars (14 cases) | 0.63 / 2.27 | 0.48 / 0.73 | 0.63 / 2.27 | 0.48 / 0.73 |
+| 0005, van (18) | 0.44 / 1.52 | 0.35 / 0.69 | 0.44 / 1.85 | 0.35 / 1.10 |
+| 0005, cyclist (18) | 0.17 / 0.21 | 0.17 / 0.21 | 0.17 / 0.21 | 0.17 / 0.21 |
+| 0017, others above 0.5 m/s | 39 % | 35 % | 7.5 % | 8.1 % |
+| 0005, others above 0.5 m/s | 44 % | 46 % | 16 % | 16 % |
+
+- `grouped` improves the F-measure at every `t*`, on both drives and in both areas.
+  It removes most of the large velocity errors of cars and the van.
+- `moving_share` stops most of the spurious motion, and helps over the whole scene
+  when used alone. On top of `grouped` it helps in 0017 (whole scene) but lowers every
+  score in 0005, where it increases the velocity error of the van. Why it does so was
+  not examined.
+- With `grouped`, DHM is better than HM at every `t*` over the whole scene on both
+  drives. Without either option it falls below HM at long horizons.
+- The results of the paper are still not reproduced: at `t* = 10` the F-measure is
+  less than half of the reported one.

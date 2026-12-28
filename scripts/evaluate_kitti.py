@@ -57,9 +57,10 @@ def in_dynamic_area(
 
 
 def run(sequence, models, configs, args, start):
-    """Return counts of shape (1 + configs, horizons, 3) and update times in seconds.
+    """Return counts of shape (areas, 1 + configs, horizons, 3) and update times.
 
-    The first row is HM. The configurations must only differ in the free-space
+    The areas are the dynamic area and, if requested, the whole scene. Times are in
+    seconds. The first row is HM. The configurations must only differ in the free-space
     options, which do not affect training, so all of them share one trained map.
     """
     static, motion, _ = models
@@ -76,18 +77,23 @@ def run(sequence, models, configs, args, start):
 
     moving = moving_tracklets(sequence, args.min_speed)
     area = range(last, last + max(args.horizons) + 1)
-    counts = np.zeros((1 + len(configs), len(args.horizons), 3), dtype=int)
+    shape = (1 + args.whole_scene, 1 + len(configs), len(args.horizons), 3)
+    counts = np.zeros(shape, dtype=int)
     for column, horizon in enumerate(args.horizons):
         test = sequence.split(last + horizon, args.test_fraction)[1]
         points, labels = test.labelled_points()
+        mask = in_dynamic_area(points, sequence, moving, area, args.area_margin)
         if not args.whole_scene:
-            mask = in_dynamic_area(points, sequence, moving, area, args.area_margin)
-            points, labels = points[mask], labels[mask]
+            points, labels, mask = points[mask], labels[mask], mask[mask]
         dt = (sequence.times[last + horizon] - sequence.times[last]) / max(horizon, 1)
-        counts[0, column] = count(labels, baseline.predict(points))
-        for row, config in enumerate(configs, start=1):
+        probabilities = [baseline.predict(points)]
+        for config in configs:
             dynamic.config = config
-            counts[row, column] = count(labels, dynamic.predict(points, horizon, dt))
+            probabilities.append(dynamic.predict(points, horizon, dt))
+        for row, values in enumerate(probabilities):
+            counts[0, row, column] = count(labels[mask], values[mask])
+            if args.whole_scene:
+                counts[1, row, column] = count(labels, values)
     return counts, times
 
 
@@ -117,7 +123,9 @@ def main() -> None:
     parser.add_argument("--min-speed", type=float, default=0.5, help="m/s, for moving objects")
     parser.add_argument("--area-margin", type=float, default=1.0, help="meters around the boxes")
     parser.add_argument("--test-fraction", type=float, default=0.2)
-    parser.add_argument("--whole-scene", action="store_true")
+    parser.add_argument(
+        "--whole-scene", action="store_true", help="also score all test points of the scene"
+    )
     parser.add_argument("--start-step", type=int, default=4, help="interval of starting scans")
     parser.add_argument("--max-runs", type=int, help="only evaluate the first runs")
     parser.add_argument("--seed", type=int, default=0)
@@ -138,9 +146,10 @@ def main() -> None:
         counts, times = zip(*executor.map(run, *shared, starts), strict=True)
     print(f"Drive {args.drive}, {len(starts)} runs, {models[1]}, {models[2]}")
     print("Seconds per update:", " ".join(f"{t:.1f}" for t in np.mean(times, axis=0)))
-    actual = np.sum(counts, axis=0)[0, :, 2]
-    print("Occupied test points:", " ".join(map(str, actual)))
-    print_tables(np.sum(counts, axis=0), ["HM", *variants], args.horizons)
+    areas = ["Near moving objects", "Whole scene"]
+    for area, table in zip(areas, np.sum(counts, axis=0), strict=False):
+        print(f"\n{area}, occupied test points:", " ".join(map(str, table[0, :, 2])))
+        print_tables(table, ["HM", *variants], args.horizons)
 
 
 if __name__ == "__main__":
