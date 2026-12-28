@@ -572,3 +572,40 @@ Velocities after five scans, from a one-off script that is not in the repository
   with a moving sensor.
 - No setting is best on both drives. The paper is still not reproduced: at `t* = 10`
   the best values near moving objects are 0.298 and 0.280, against 0.649 and 0.625.
+
+## Where the time of an update goes
+
+`scripts/benchmark_update.py`, one process with nothing else running, on an AMD Ryzen 9
+7945HX. The table shows the fifth and slowest of five updates in milliseconds (median
+of 3 runs in 2D, a single run on KITTI). "With options" is `--link-ratio 2 --noise
+0.001 --weight-decay incremental --density-check same_class --matching grouped`.
+
+| ms | 2D, literal | 2D, with options | 0017, literal | 0017, with options | 0005, literal | 0005, with options |
+|---|---|---|---|---|---|---|
+| Clustering | 135 | 135 | 1137 | 1147 | 1092 | 1063 |
+| Matching and ICP | 66 | 23 | 5849 | 1445 | 6313 | 1911 |
+| Propagation | 4 | 1 | 981 | 220 | 792 | 189 |
+| Adding hinges | 5 | 6 | 94 | 95 | 75 | 80 |
+| Features | 109 | 85 | 3977 | 1814 | 12880 | 2146 |
+| SGD | 158 | 153 | 7468 | 7337 | 8785 | 7400 |
+| Other | 2 | 1 | 14 | 8 | 17 | 16 |
+| **Total** | **479** | **405** | **19520** | **12066** | **29954** | **12804** |
+| Points | 12238 | 12238 | 92865 | 92865 | 106534 | 106534 |
+| Hinges | 16304 | 16262 | 244901 | 244632 | 199217 | 197160 |
+
+The paper reports about 70 ms in 2D and 120 ms in 3D. The update times given for KITTI
+further above were measured with up to 16 runs in parallel, which slows each of them
+down by a factor of up to four.
+
+- **SGD** takes about 60 % with the options. Its time grows with the number of hinges, not
+  only with the data: the 3D map gains about 30000 to 50000 hinges per scan and none are
+  removed.
+- Inside SGD (0017, fifth update, stationary test on), 5.9 of 7.2 s go to operations on
+  the whole weight vector: subtracting the gradient (0.95 s), L2 (0.96 s), and L1
+  (4.0 s). A batch of 64 points touches only 1 % of the hinges. Regularizing the other
+  hinges later, when they are next used, gives the same result up to rounding.
+- **Features** are the largest stage for 0005 with the literal settings, because
+  objects that are not observed again get wide hinges with many points in range.
+- **ICP** aligns hundreds of small static objects with Python overhead for each one. The
+  stationary test skips most of them (0.6 s instead of 1.4 s in 0017).
+- **Clustering** is a Python loop over the seeds, with a constant time per scan.
