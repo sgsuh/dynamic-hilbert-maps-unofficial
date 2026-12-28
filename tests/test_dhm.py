@@ -206,3 +206,20 @@ def test_free_space_does_not_yield_to_an_object_that_stays():
     free = dynamic.accumulated.tracks == STATIC
     weights = dynamic.accumulated.weights[free]
     np.testing.assert_allclose(dynamic.forecast(3, DT).weights[free], weights, rtol=0.05)
+
+
+@pytest.mark.parametrize("speed", [1.0, 2.0, 4.0])
+def test_motion_options_track_slow_and_fast_objects(speed):
+    dynamic = make_map(noise=1e-3)
+    dynamic.motion = replace(dynamic.motion, matching="grouped", moving_share=0.05)
+    rng = np.random.default_rng(1)
+    for x in speed * DT * np.arange(10):
+        points, labels = frame(x)
+        # Free space in front of the object, which it enters.
+        ahead = np.stack(np.meshgrid(np.arange(x + 0.3, 8, 0.1), [0.3, 0.7, 1.1]), axis=-1)
+        ahead = ahead.reshape(-1, 2)
+        points, labels = np.concatenate([points, ahead]), np.append(labels, -np.ones(len(ahead)))
+        dynamic.update(points, labels, DT, rng)
+    state = dynamic.accumulated
+    assert list(state.models) == [0]
+    np.testing.assert_allclose(state.models[0].state[3:5], [speed, 0], atol=0.5)

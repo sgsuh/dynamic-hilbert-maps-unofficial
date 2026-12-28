@@ -166,4 +166,23 @@ They never change the accumulated map:
 
 Every object has a motion model, including walls, as in the paper. Changes in the
 visible part of a wall can look like motion, which displaces the wall in
-predictions ([results](results.md)). No alternative is implemented yet.
+predictions ([results](results.md)). The options below address this.
+
+### Options for segmentation and static structure
+
+Two options in `configs/motion.yaml` are **not in the paper** and off by default:
+
+- `matching: grouped` matches objects both from the earlier to the later frame and
+  back, and joins everything connected by a match. The parts of an object that
+  splits differently in the two frames are then aligned together, and each part in
+  the new frame continues the motion model of its closest predecessor.
+- `moving_share` sets the motion of an object to zero unless at least this share of
+  its clusters lies in newly free or newly occupied space. A cluster counts if
+  another frame has a free cluster within `r_c` of it, but no occupied one. Places
+  that were hidden count neither way, so a changing shadow on a wall is no evidence
+  of motion. The comparison covers the last `moving_history` frames, because slow
+  objects move by less than `r_c` per frame. An object without free space observed
+  around it is taken to be at rest.
+
+The share of 0.05 used in the results and the history of 4 frames are **arbitrary
+choices**. The share was picked among 0.02, 0.05, and 0.1 on the synthetic scene.

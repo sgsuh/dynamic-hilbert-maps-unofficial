@@ -317,3 +317,48 @@ F-measure was not isolated.
 
 Even with both corrections the F-measure in 0005 halves by `t* = 10`. The rest of the
 decline is unexplained; surfaces that become visible later are one possible reason.
+
+## Options for segmentation and static structure
+
+Synthetic scene, 3 noise seeds that were not used to choose the options (10 to 12).
+Neither option has been evaluated on KITTI yet. The options are described in
+[deviations.md](deviations.md#options-for-segmentation-and-static-structure).
+
+Velocity errors after five frames, median / mean in m/s, from
+`scripts/evaluate_tracking.py --noise 0.001 --density-check same_class`:
+
+| | Moving, link r_c | Static, link r_c | Moving, link 2 r_c | Static, link 2 r_c |
+|---|---|---|---|---|
+| Neither | 3.16 / 3.73 | 2.12 / 2.89 | 0.29 / 0.91 | 0.98 / 2.40 |
+| `grouped` | 2.45 / 2.61 | 1.14 / 1.44 | 0.29 / 0.92 | 0.55 / 1.12 |
+| `grouped`, `moving_share` 0.05 | 2.31 / 2.51 | 0.00 / 0.06 | 0.29 / 0.92 | 0.00 / 0.03 |
+
+Slow objects need the history. Same measure at a link distance of 2 r_c for vehicles
+slowed down with `--speed`, seeds 0 to 2, `closest` matching:
+
+| Moving objects | 1 m/s | 2 m/s | 4.5 m/s |
+|---|---|---|---|
+| Without `moving_share` | 0.14 / 0.19 | 0.19 / 0.34 | 0.32 / 1.01 |
+| 0.05, one earlier frame | 1.00 / 1.00 | 1.94 / 1.61 | 0.32 / 1.04 |
+| 0.05, four earlier frames | 0.17 / 0.21 | 0.22 / 0.34 | 0.32 / 1.01 |
+
+With a single earlier frame, slow objects are wrongly held at rest.
+
+F-measure over the whole scene, `--link-ratio 2 --noise 0.001 --weight-decay
+incremental --density-check same_class --whole-scene`:
+
+| t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| HM | 0.953 | 0.915 | 0.855 | 0.795 | 0.705 | 0.659 |
+| DHM | 0.970 | 0.936 | 0.846 | 0.768 | 0.646 | 0.581 |
+| DHM, `grouped` | 0.971 | 0.946 | 0.877 | 0.805 | 0.690 | 0.622 |
+| DHM, `moving_share` 0.05 | 0.973 | 0.950 | 0.891 | 0.834 | 0.754 | 0.723 |
+| DHM, both | 0.973 | 0.950 | 0.891 | 0.834 | 0.755 | 0.724 |
+| DHM, both, `free_yields`, `free_half_life` 8 | 0.973 | 0.947 | 0.898 | 0.857 | 0.807 | 0.788 |
+
+- With `moving_share`, DHM is better than HM at every `t*` over the whole scene, also
+  without weakening free space.
+- Near the moving vehicles, neither option changes the F-measure by more than 0.002.
+- `grouped` helps moving objects only at a link distance of r_c, where they
+  split often. At 2 r_c the vehicles of this scene are rarely split, so the case
+  that motivated it, cars at 2 r_c in KITTI, is not tested here.

@@ -4,7 +4,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from dhm.motion import MotionConfig, estimate_motion
+from dhm.association import contradicted
+from dhm.motion import MotionConfig, MotionEvidence, estimate_motion
 from dhm.registration import (
     IcpConfig,
     RigidTransform,
@@ -132,3 +133,50 @@ def test_invalid_inputs_are_rejected(config):
         replace(config.icp, p=1.5)
     with pytest.raises(ValueError, match="initialization"):
         replace(config.icp, initialization="random")
+
+
+def test_grouped_matching_recovers_the_motion_of_a_split_object(config):
+    x = np.arange(0, 4, 0.2)
+    side = np.stack([x, np.zeros(len(x))], axis=1)
+    front = np.stack([np.full(8, 4.0), np.arange(0, 1.6, 0.2)], axis=1)
+    source = np.concatenate([side, front])
+    target = source + [0.45, 0]
+    whole, split = np.zeros(len(source), dtype=int), (x < 0.7).astype(int)
+    split = np.concatenate([split, np.zeros(8, dtype=int)])
+
+    grouped = replace(config, matching="grouped")
+    _, transforms = estimate_motion(source, whole, target, split, grouped)
+    np.testing.assert_allclose(
+        transforms[0].displacement(source.mean(axis=0)), [0.45, 0], atol=0.02
+    )
+    # Backwards, both parts follow the motion of the whole object.
+    _, transforms = estimate_motion(target, split, source, whole, grouped)
+    for transform in transforms:
+        np.testing.assert_allclose(
+            transform.displacement(target.mean(axis=0)), [-0.45, 0], atol=0.02
+        )
+
+
+def test_moving_share_separates_hidden_from_vacated_places(config):
+    wall = np.stack([np.arange(0, 6, 0.2), np.zeros(30)], axis=1)
+    visible = wall[10:]  # the rest is hidden in the second frame
+    objects = np.zeros(30, dtype=int), np.zeros(20, dtype=int)
+    nothing, vacated = np.empty((0, 2)), wall[:10] + [0, 0.05]
+    checked = replace(config, moving_share=0.05)
+
+    def evidence(free):
+        left = MotionEvidence(objects[0], contradicted(wall, visible, free, 0.25))
+        entered = MotionEvidence(objects[1], contradicted(visible, wall, nothing, 0.25))
+        return [left], [entered]
+
+    def shift(motion_config, free):
+        _, transforms = estimate_motion(
+            wall, objects[0], visible, objects[1], motion_config, evidence(free)
+        )
+        return np.linalg.norm(transforms[0].displacement(wall.mean(axis=0)))
+
+    assert shift(config, nothing) > 0.3
+    assert shift(checked, nothing) == 0
+    assert shift(checked, vacated) == pytest.approx(shift(config, vacated))
+    with pytest.raises(ValueError, match="moving_share"):
+        estimate_motion(wall, objects[0], visible, objects[1], checked)

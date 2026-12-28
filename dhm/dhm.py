@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -10,10 +11,10 @@ import yaml
 from scipy.spatial import cKDTree
 from scipy.special import expit
 
-from dhm.association import NO_MATCH, NO_OBJECT
+from dhm.association import NO_MATCH, NO_OBJECT, associate_objects, contradicted
 from dhm.clustering import Clusters
 from dhm.hilbert_map import StaticMapConfig, extract_hinges, gaussian_features, train_sgd
-from dhm.motion import MotionConfig, estimate_motion
+from dhm.motion import MotionConfig, MotionEvidence, estimate_motion
 from dhm.motion_model import MotionModel, PlanarMotion
 from dhm.propagation import effective_covariances, propagate_clusters
 
@@ -111,9 +112,10 @@ class AccumulatedMap:
 
 @dataclass(frozen=True)
 class _Observation:
-    """Occupied clusters of the last frame (``H_p``), their segments and tracks."""
+    """Clusters of an earlier frame, and segments and tracks of the occupied ones."""
 
     means: np.ndarray
+    free: np.ndarray
     segments: np.ndarray
     segment_tracks: np.ndarray
 
@@ -130,7 +132,8 @@ class DynamicHilbertMap:
         self.motion = motion
         self.config = config
         self.accumulated: AccumulatedMap | None = None
-        self._previous: _Observation | None = None
+        # The last element is H_p. Older ones only serve as evidence of motion.
+        self._history: deque[_Observation] = deque(maxlen=motion.moving_history)
         self._next_track = 0
 
     def update(
@@ -138,7 +141,7 @@ class DynamicHilbertMap:
     ) -> None:
         """Incorporate a frame observed ``dt`` after the previous one."""
         clusters, occupied = extract_hinges(points, labels, self.static, rng)
-        means = clusters.means[occupied]
+        means, free = clusters.means[occupied], clusters.means[~occupied]
         segments = self.motion.segment(means, self.static.cluster_resolution)
         n_segments = segments.max(initial=NO_OBJECT) + 1
         segment_tracks = np.full(n_segments, NO_MATCH)
@@ -148,7 +151,7 @@ class DynamicHilbertMap:
             empty = Clusters(np.empty((0, dim)), np.empty((0, dim, dim)))
             current = AccumulatedMap(empty, np.empty(0), np.empty(0, dtype=int), {})
         else:
-            measured, segment_tracks = self._match(means, segments, n_segments)
+            measured, segment_tracks = self._match(means, free, segments, n_segments)
             current = self.accumulated.advance(
                 measured,
                 dt,
@@ -178,28 +181,72 @@ class DynamicHilbertMap:
         features = current.features(points, self.static.kernel_cutoff)
         weights = train_sgd(features, labels, initial, self.static, rng)
         self.accumulated = replace(current, weights=weights)
-        self._previous = _Observation(means, segments, segment_tracks)
+        self._history.append(_Observation(means, free, segments, segment_tracks))
 
-    def _match(self, means: np.ndarray, segments: np.ndarray, n_segments: int):
+    def _match(self, means: np.ndarray, free: np.ndarray, segments: np.ndarray, n_segments: int):
         """Return the measured motion per track, and the track of each new segment."""
-        previous = self._previous
+        previous = self._history[-1]
+        evidence = None
+        if self.motion.moving_share is not None:
+            evidence = self._motion_evidence(means, free, segments)
         association, transforms = estimate_motion(
-            previous.means, previous.segments, means, segments, self.motion
+            previous.means,
+            previous.segments,
+            means,
+            segments,
+            self.motion,
+            evidence,
         )
-        measured = {}
+        measured, sizes = {}, {}
         segment_tracks = np.full(n_segments, NO_MATCH)
+        if self.motion.matching == "grouped":
+            # Every part of a split object passes on the motion model, not only the closest.
+            backward = associate_objects(
+                means,
+                segments,
+                previous.means,
+                previous.segments,
+                self.motion.association_distance,
+            ).target
+            known = backward != NO_MATCH
+            segment_tracks[known] = previous.segment_tracks[backward[known]]
         # If several objects match one segment, the closest passes on its track.
         for source in np.argsort(association.distance, kind="stable"):
             target = association.target[source]
             if target == NO_MATCH:
                 continue
             track = int(previous.segment_tracks[source])
-            center = previous.means[previous.segments == source].mean(axis=0)
-            transform = transforms[source]
-            measured[track] = PlanarMotion(transform.displacement(center)[:2], transform.yaw)
             if segment_tracks[target] == NO_MATCH:
                 segment_tracks[target] = track
+            own = previous.segments == source
+            if own.sum() <= sizes.get(track, 0):
+                continue  # a larger part has the same track; only possible if grouped
+            sizes[track] = own.sum()
+            center = previous.means[own].mean(axis=0)
+            transform = transforms[source]
+            measured[track] = PlanarMotion(transform.displacement(center)[:2], transform.yaw)
         return measured, segment_tracks
+
+    def _motion_evidence(self, means: np.ndarray, free: np.ndarray, segments: np.ndarray):
+        """Compare the new frame with the history, as evidence for :func:`estimate_motion`.
+
+        Slow objects leave their place only after several frames, so earlier
+        observations of the same track also count.
+        """
+        radius = self.static.cluster_resolution
+        previous, left, entered = self._history[-1], [], []
+        # Parts of a split object share a track; any of them stands for the group.
+        source_of_track = {track: k for k, track in enumerate(previous.segment_tracks)}
+        for old in self._history:
+            sources = np.array([source_of_track.get(t, NO_OBJECT) for t in old.segment_tracks])
+            objects = np.full(len(old.means), NO_OBJECT)
+            in_object = old.segments != NO_OBJECT
+            objects[in_object] = sources[old.segments[in_object]]
+            left.append(MotionEvidence(objects, contradicted(old.means, means, free, radius)))
+            entered.append(
+                MotionEvidence(segments, contradicted(means, old.means, old.free, radius))
+            )
+        return left, entered
 
     def _add_hinges(
         self, current: AccumulatedMap, new: Clusters, tracks: np.ndarray, candidates: np.ndarray

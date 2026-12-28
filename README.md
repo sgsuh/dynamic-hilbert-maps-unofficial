@@ -55,6 +55,7 @@ docker compose run --rm dev python scripts/evaluate_uncertainty.py --link-ratio 
 
 # Compare future predictions with the static map, as in Table I
 docker compose run --rm dev python scripts/evaluate_prediction.py
+docker compose run --rm dev python scripts/evaluate_tracking.py
 ```
 
 ### KITTI data

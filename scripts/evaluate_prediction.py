@@ -96,6 +96,9 @@ def add_model_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--motion", type=Path, default=Path("configs/motion.yaml"))
     parser.add_argument("--dhm", type=Path, default=Path("configs/dhm.yaml"))
     parser.add_argument("--link-ratio", type=float, help="override link_distance_ratio")
+    parser.add_argument("--matching", choices=["closest", "grouped"])
+    parser.add_argument("--moving-share", type=float, help="override moving_share")
+    parser.add_argument("--moving-history", type=int, help="override moving_history")
     parser.add_argument("--noise", type=float, help="override Q = R (default: r_c)")
     parser.add_argument("--weight-decay", choices=["paper", "incremental"])
     parser.add_argument("--density-check", choices=["all", "same_class"])
@@ -117,6 +120,12 @@ def load_models(args: argparse.Namespace) -> tuple[StaticMapConfig, MotionConfig
     config = DhmConfig.from_yaml(args.dhm)
     if args.link_ratio:
         motion = replace(motion, link_distance_ratio=args.link_ratio)
+    if args.matching:
+        motion = replace(motion, matching=args.matching)
+    if args.moving_share:
+        motion = replace(motion, moving_share=args.moving_share)
+    if args.moving_history:
+        motion = replace(motion, moving_history=args.moving_history)
     if args.noise:
         model = replace(motion.motion_model, process_noise=args.noise, observation_noise=args.noise)
         motion = replace(motion, motion_model=model)

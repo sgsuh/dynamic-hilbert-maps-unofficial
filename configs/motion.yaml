@@ -8,6 +8,12 @@ link_distance_ratio: 1.0   # clusters closer than this many r_c share an object
 min_clusters: 3            # n_c, smallest object kept
 association_distance: 1.0  # d_c, meters
 
+# Two options that are not in the paper, both off (docs/deviations.md).
+matching: closest          # "grouped" aligns all parts of a differently split object
+moving_share: null         # smallest share of clusters in newly free or newly
+                           # occupied space for an object to count as moving
+moving_history: 4          # earlier frames compared for moving_share
+
 icp:
   initialization: centroid # or identity
   p: 1.0                   # exponent of the residual norm

@@ -73,3 +73,38 @@ def associate_objects(
         if nearest[best] <= max_distance:
             target[source] = candidates[best]
     return Association(target, distance)
+
+
+def group_objects(forward: Association, backward: Association) -> tuple[np.ndarray, np.ndarray]:
+    """Group objects that are connected by matches in either direction.
+
+    ``forward`` matches the objects at ``t`` to those at ``t + 1``, and ``backward``
+    the reverse. If an object is split differently in the two frames, all of its
+    parts end up in one group. Returns the group of every source and target object.
+    This is not in the paper.
+    """
+    n_sources, n_targets = len(forward.target), len(backward.target)
+    sources = np.flatnonzero(forward.target != NO_MATCH)
+    targets = np.flatnonzero(backward.target != NO_MATCH)
+    rows = np.concatenate([sources, backward.target[targets]])
+    columns = n_sources + np.concatenate([forward.target[sources], targets])
+    size = n_sources + n_targets
+    graph = csr_matrix((np.ones(len(rows)), (rows, columns)), shape=(size, size))
+    groups = connected_components(graph, directed=False)[1]
+    return groups[:n_sources], groups[n_sources:]
+
+
+def contradicted(
+    means: np.ndarray, occupied: np.ndarray, free: np.ndarray, radius: float
+) -> np.ndarray:
+    """Return a mask of clusters whose location is free in another frame.
+
+    That is the case if a free cluster of the other frame lies within ``radius``,
+    but no occupied one. Hidden locations have neither and are not contradicted.
+    """
+    if len(means) == 0 or len(free) == 0:
+        return np.zeros(len(means), dtype=bool)
+    is_free = cKDTree(free).query(means)[0] < radius
+    if len(occupied) == 0:
+        return is_free
+    return is_free & (cKDTree(occupied).query(means)[0] > radius)
