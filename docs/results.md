@@ -422,9 +422,48 @@ Errors are for the largest segment of each labelled mover (median / mean, m/s).
   It removes most of the large velocity errors of cars and the van.
 - `moving_share` stops most of the spurious motion, and helps over the whole scene
   when used alone. On top of `grouped` it helps in 0017 (whole scene) but lowers every
-  score in 0005, where it increases the velocity error of the van. Why it does so was
-  not examined.
+  score in 0005, where it increases the velocity error of the van
+  ([cause](#why-the-stationary-test-holds-the-van)).
 - With `grouped`, DHM is better than HM at every `t*` over the whole scene on both
   drives. Without either option it falls below HM at long horizons.
 - The results of the paper are still not reproduced: at `t* = 10` the F-measure is
   less than half of the reported one.
+
+### Why the stationary test holds the van
+
+One-off analysis on 0005 and 0017, not in the repository, with both options on.
+
+The test wrongly held the van at rest in 5 of 72 scan pairs, all beyond 22 m. Each
+time the van moved about 0.75 m, and at most 8 % of its clusters lay where something
+was occupied one scan earlier. But no more than 3.7 % lay in space **observed as
+free**, below the threshold of 5 %. Every wrong hold enters the Kalman filter as a
+measured velocity of zero.
+
+Free space is sampled along 5000 rays per scan, so its points thin out with range,
+while the test looks for one within `r_c` = 0.25 m:
+
+| Range of the van | Median distance to the closest free cluster | Wrong holds |
+|---|---|---|
+| below 22 m | 0.46 m | 0 of 36 |
+| 22 to 30 m | 0.75 m | 2 of 11 |
+| 30 to 45 m | 1.11 m | 3 of 25 |
+
+Sampling more free points for the test only, with everything else unchanged, confirms
+the cause. "Others" are the segments outside the moving labels above 0.5 m/s:
+
+| Free points for the test | Van, wrong holds | Van, velocity error | Others, 0005 | Others, 0017 |
+|---|---|---|---|---|
+| 5000 rays, every 1 m (as used) | 5 | 0.35 / 1.10 | 16 % | 8 % |
+| 5000 rays, every 0.25 m | 3 | 0.35 / 1.01 | 26 % | 14 % |
+| 20000 rays, every 1 m | 0 | 0.35 / 0.69 | 29 % | 17 % |
+| All rays, every 1 m | 0 | 0.35 / 0.69 | 37 % | 25 % |
+| No test | 0 | 0.35 / 0.69 | 46 % | 35 % |
+
+- With enough rays the van loses nothing compared with `grouped` alone.
+- Denser free space also gives static structure more false evidence of motion, so the
+  test stops less of it. The threshold is a share of all clusters, whether their place
+  was observed or not, so its meaning depends on the density of the free points.
+- The test treats missing evidence as rest. That is the underlying defect: these five
+  cases had evidence for neither rest nor motion.
+- The F-measure was not recomputed, so it is not shown that the wrong holds explain
+  all of its decrease in 0005.
