@@ -634,3 +634,27 @@ The gain is small for 0005 with the literal settings, because wide hinges give e
 many nonzero features and the time then goes to these. With the options, computing the
 features is now the slowest stage (1.8 to 2.1 s); matching, clustering and SGD take 1.0
 to 1.9 s each.
+
+### Grid search for the features
+
+`gaussian_features` used a k-d tree query with one Euclidean radius per hinge, which
+returns Python lists. It now bins the points into columns, sorts them by height within
+each column, and reads the candidates of a hinge as runs of consecutive points inside the
+bounding box of its ellipsoid. Hinges of similar size share a grid. The exact distance
+test is unchanged. "Before" is the state with delayed regularization:
+
+| ms, fifth update | 2D, literal | 2D, with options | 0017, literal | 0017, with options | 0005, literal | 0005, with options |
+|---|---|---|---|---|---|---|
+| Features before | 105 | 81 | 3990 | 1825 | 12590 | 2120 |
+| Features after | 41 | 28 | 1702 | 898 | 3388 | 949 |
+| Update before | 414 | 325 | 13910 | 5838 | 27180 | 6695 |
+| Update after | 356 | 270 | 11724 | 4771 | 17889 | 5520 |
+
+On the inputs of the fifth KITTI update, both versions keep exactly the same pairs of
+points and hinges, and the values differ by at most 4e-16. After five updates from frame
+0 with both drives and both settings, the weights differ by at most 8e-15, and the
+predictions at `t* = 0` and `t* = 10` for a quarter of the held-out rays' points by at
+most 3e-15. The F-measures above were therefore not computed again.
+
+With the options, matching and ICP (1.4 to 1.8 s) is now the slowest stage, followed by
+SGD and clustering (1.0 to 1.4 s each).

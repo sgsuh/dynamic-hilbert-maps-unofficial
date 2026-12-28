@@ -46,6 +46,34 @@ def test_features_match_the_kernel_definition(dim):
     np.testing.assert_allclose(truncated, np.where(expected >= np.exp(-2), expected, 0), atol=1e-12)
 
 
+@pytest.mark.parametrize("dim", [2, 3])
+@pytest.mark.parametrize("block", [1, 100, 2**16])
+def test_features_find_every_point_for_hinges_of_any_size(monkeypatch, dim, block):
+    monkeypatch.setattr("dhm.hilbert_map.PAIRS_PER_BLOCK", block)
+    rng = np.random.default_rng(7)
+    # Map coordinates far from zero, with some points repeated and some hinges out of reach.
+    points = 1000 + rng.uniform(-10, 10, (300, dim))
+    points = np.concatenate([points, points[:20]])
+    means = 1000 + rng.uniform(-30, 30, (100, dim))
+    means[:50] = points[:50]
+    factors = rng.normal(size=(100, dim, dim)) * 10 ** rng.uniform(-2, 1, (100, 1, 1))
+    covariances = factors @ factors.mT + 1e-4 * np.eye(dim)
+    offsets = points[:, None] - means
+    squared = np.einsum("nmi,mij,nmj->nm", offsets, np.linalg.inv(covariances), offsets)
+    expected = np.where(squared <= 16, np.exp(-0.5 * squared), 0)
+    features = gaussian_features(points, means, covariances, cutoff=4.0)
+    assert (expected.max(axis=0) == 0).any()
+    np.testing.assert_allclose(features.toarray(), expected, atol=1e-9)
+
+
+def test_features_are_zero_when_no_point_is_in_reach():
+    features = gaussian_features(
+        np.zeros((3, 2)), np.full((2, 2), 50.0), np.tile(np.eye(2), (2, 1, 1)), 4
+    )
+    assert features.shape == (3, 2)
+    assert features.nnz == 0
+
+
 def test_features_accept_empty_inputs():
     assert gaussian_features(np.empty((0, 2)), np.zeros((1, 2)), np.eye(2)[None], 4).shape == (0, 1)
     empty = gaussian_features(np.zeros((3, 2)), np.empty((0, 2)), np.empty((0, 2, 2)), 4)

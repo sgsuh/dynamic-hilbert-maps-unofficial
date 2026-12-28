@@ -8,12 +8,11 @@ from pathlib import Path
 import numpy as np
 import yaml
 from scipy.sparse import csr_matrix
-from scipy.spatial import cKDTree
 from scipy.special import expit
 
 from dhm.clustering import Clusters, quick_means
 
-HINGES_PER_CHUNK = 2000
+PAIRS_PER_BLOCK = 2**16  # small enough for the arrays of a block to stay in the CPU cache
 
 
 @dataclass(frozen=True)
@@ -49,6 +48,53 @@ class StaticMapConfig:
             return cls(**yaml.safe_load(file))
 
 
+def _enumerate(counts: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Return the owner and the position of every item, for owners with these item counts."""
+    owners = np.repeat(np.arange(len(counts)), counts)
+    return owners, np.arange(len(owners)) - (np.cumsum(counts) - counts)[owners]
+
+
+def _candidate_runs(
+    points: np.ndarray, means: np.ndarray, extents: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Find the points that can lie in the boxes ``means`` +- ``extents``.
+
+    Points are binned into square columns along the last axis and sorted within them,
+    so the candidates of a hinge are one run of consecutive points per column. Returns
+    the order of the points, and the hinge, start, and length of each run.
+    """
+    size = extents[:, :-1].max()
+    origin = points.min(axis=0)
+    cells = np.floor((points - origin)[:, :-1] / size).astype(np.int64)
+    shape = cells.max(axis=0) + 1
+    low = np.floor((means - extents - origin)[:, :-1] / size)
+    high = np.floor((means + extents - origin)[:, :-1] / size)
+    low, high = np.clip(low, 0, shape).astype(np.int64), np.clip(high, -1, shape - 1)
+    widths = np.maximum(high.astype(np.int64) - low + 1, 0)
+
+    columns = np.zeros(len(points), dtype=np.int64)
+    hinges, reached = np.arange(len(means)), np.zeros(len(means), dtype=np.int64)
+    for axis, count in enumerate(shape):
+        columns = columns * count + cells[:, axis]
+        owners, offsets = _enumerate(widths[hinges, axis])
+        hinges = hinges[owners]
+        reached = reached[owners] * count + low[hinges, axis] + offsets
+
+    # One sorted key holds the column and the height; the columns are kept far apart.
+    heights = points[:, -1] - origin[-1]
+    span = 2 * (heights.max() + 1)
+    keys = columns * span + heights
+    order = np.argsort(keys)
+    keys = keys[order]
+    centers = means[:, -1] - origin[-1]
+    margins = extents[:, -1] * (1 + 1e-9) + 4 * np.spacing(keys[-1] + span)
+    bottom, top = np.clip([centers - margins, centers + margins], -span / 4, 3 * span / 4)
+    starts = np.searchsorted(keys, reached * span + bottom[hinges])
+    lengths = np.searchsorted(keys, reached * span + top[hinges], side="right") - starts
+    found = lengths > 0
+    return order, hinges[found], starts[found], lengths[found]
+
+
 def gaussian_features(
     points: np.ndarray, means: np.ndarray, covariances: np.ndarray, cutoff: float
 ) -> csr_matrix:
@@ -59,23 +105,35 @@ def gaussian_features(
     shape = (len(points), len(means))
     if 0 in shape:
         return csr_matrix(shape)
-    # A point within the Mahalanobis cutoff is always within this Euclidean radius.
-    radii = cutoff * np.sqrt(np.linalg.eigvalsh(covariances)[:, -1])
-    precisions = np.linalg.inv(covariances)
-    tree = cKDTree(points)
+    dim = points.shape[1]
+    # The box around the ellipsoid of all points within the Mahalanobis cutoff.
+    extents = cutoff * np.sqrt(np.diagonal(covariances, axis1=1, axis2=2)) * (1 + 1e-9)
+    precisions = np.linalg.inv(covariances).transpose(1, 2, 0).copy()
+    coordinates, centers = points.T.copy(), means.T.copy()
+    # Hinges of similar size share a grid, so that each reaches only a few columns.
+    radii = extents[:, :-1].max(axis=1)
+    levels = np.floor(2 * np.log2(radii / radii.min())).astype(int)
     values, rows, columns = [], [], []
-    # Wide hinges have many candidate points, so only some hinges are held at once.
-    for start in range(0, len(means), HINGES_PER_CHUNK):
-        chunk = slice(start, start + HINGES_PER_CHUNK)
-        neighbors = tree.query_ball_point(means[chunk], radii[chunk] * (1 + 1e-9))
-        hinge = start + np.repeat(np.arange(len(neighbors)), [len(n) for n in neighbors])
-        point = np.concatenate([np.asarray(n, dtype=int) for n in neighbors])
-        offsets = points[point] - means[hinge]
-        squared = np.einsum("ni,nij,nj->n", offsets, precisions[hinge], offsets)
-        keep = squared <= cutoff**2
-        values.append(np.exp(-0.5 * squared[keep]))
-        rows.append(point[keep].astype(np.int32))
-        columns.append(hinge[keep].astype(np.int32))
+    for level in np.unique(levels):
+        members = np.flatnonzero(levels == level)
+        order, hinges, starts, lengths = _candidate_runs(points, means[members], extents[members])
+        hinges = members[hinges]
+        blocks = np.cumsum(lengths) // PAIRS_PER_BLOCK
+        for run in np.split(np.arange(len(hinges)), np.flatnonzero(np.diff(blocks)) + 1):
+            owners, offsets = _enumerate(lengths[run])
+            point = order[starts[run][owners] + offsets]
+            hinge = hinges[run][owners]
+            deltas = [coordinates[k][point] - centers[k][hinge] for k in range(dim)]
+            squared = np.zeros(len(point))
+            for k in range(dim):
+                total = precisions[k, k][hinge] * deltas[k]
+                for other in range(k + 1, dim):
+                    total += 2 * precisions[k, other][hinge] * deltas[other]
+                squared += total * deltas[k]
+            keep = np.flatnonzero(squared <= cutoff**2)
+            values.append(np.exp(-0.5 * squared[keep]))
+            rows.append(point[keep].astype(np.int32))
+            columns.append(hinge[keep].astype(np.int32))
     indices = (np.concatenate(rows), np.concatenate(columns))
     return csr_matrix((np.concatenate(values), indices), shape=shape)
 
