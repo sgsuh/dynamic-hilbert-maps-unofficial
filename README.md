@@ -21,10 +21,13 @@ not use their code.
 
 ## Status
 
-The method is implemented for planar motion and evaluated on a synthetic 2D
-scene. **The paper's prediction results are not reproduced:** followed literally,
-the dynamic map predicts worse than a static one there. Variants that are not in
-the paper do better near moving objects. Real data have not been evaluated.
+The method is implemented for planar motion and evaluated on synthetic 2D scenes
+and on two KITTI drives. **The paper's prediction results are not reproduced:**
+followed literally, the dynamic map predicts worse than a static one on both.
+Variants that are not in the paper make it better than the static map on KITTI, but
+near moving objects the F-measure ten steps ahead is about 0.3, against more than
+0.6 in the paper. The variants were developed on the same two drives, so this is
+not an independent test.
 Results are in [docs/results.md](docs/results.md).
 Differences from the paper and values it does not report are tracked in
 [docs/deviations.md](docs/deviations.md).
