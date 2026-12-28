@@ -168,3 +168,29 @@ this for motion, and walls were given speeds of 3 to 4.5 m/s.
 One update took 533 ms with the literal settings and 476 ms with link distance
 `2 r_c`, small noise, and incremental decay (3 runs each, single-threaded Python,
 first frame excluded). The paper reports about 70 ms in 2D with C++ on a laptop.
+
+## KITTI loader check
+
+Drives 0017 and 0005 of 2011_09_26, preprocessed with `configs/kitti.yaml`. This
+checks the input data only; no map was built. `scripts/plot_kitti.py` shows the
+same from above.
+
+| | 0017 | 0005 |
+|---|---|---|
+| Scans | 114 | 154 |
+| Largest distance of the sensor from its start | 0.08 m | 62.1 m |
+| Ground height below the sensor, range over scans | 1.73 m | 1.71 to 1.79 m |
+| Occupied points per scan, median | 24,034 | 47,490 |
+| Median nearest-neighbor distance, scans 10 apart, compensated | 0.035 m | 0.164 m |
+| Same without ego-motion compensation | 0.033 m | 1.103 m |
+| Labels / labels that moved | 4 / 4 | 15 / 5 |
+| Scans with a moving label | 59 (0 to 58) | 154 |
+
+- 0017 has a static sensor and 0005 a moving one.
+- Labels cover the front of the vehicle only. In 0017 all box centers lie within
+  45 degrees of the forward direction, while other vehicles visibly move behind the
+  sensor. Those are unlabelled and cannot be scored.
+- Net speed separates moving from parked objects: every parked one is at or below
+  0.22 m/s (pose and labelling error), every moving one at or above 1.05 m/s.
+- A single plane does not follow slopes. The rising terrain on the left of 0017
+  stays in the data as occupied.

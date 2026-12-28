@@ -61,8 +61,8 @@ docker compose run --rm dev python scripts/evaluate_prediction.py
 
 The loader reads "synced+rectified" drives of the
 [KITTI raw dataset](https://www.cvlibs.net/datasets/kitti/raw_data.php). It has
-only been tested on generated files so far. The dataset is not part of this
-repository and is **not covered by its MIT license**: it is published under
+been checked on drives 0005 and 0017 of 2011_09_26 (see
+[docs/results.md](docs/results.md)). The dataset is not part of this repository and is **not covered by its MIT license**: it is published under
 CC BY-NC-SA 3.0 and may not be used commercially.
 
 1. Log in on the KITTI website and download the synced+rectified data and the
@@ -72,6 +72,7 @@ CC BY-NC-SA 3.0 and may not be used commercially.
 
 ```bash
 docker compose run --rm dev python scripts/prepare_kitti.py
+docker compose run --rm dev python scripts/plot_kitti.py   # writes outputs/kitti.png
 ```
 
 If you use the data, cite A. Geiger, P. Lenz, C. Stiller, and R. Urtasun, "Vision
