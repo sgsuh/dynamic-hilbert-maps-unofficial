@@ -80,7 +80,7 @@ CC BY-NC-SA 3.0 and may not be used commercially.
 ```bash
 docker compose run --rm dev python scripts/prepare_kitti.py
 docker compose run --rm dev python scripts/plot_kitti.py   # writes outputs/kitti.png
-docker compose run --rm dev python scripts/evaluate_kitti.py --drive 0017  # about 10 minutes
+docker compose run --rm dev python scripts/evaluate_kitti.py --drive 0017  # about 2 minutes
 ```
 
 If you use the data, cite A. Geiger, P. Lenz, C. Stiller, and R. Urtasun, "Vision
