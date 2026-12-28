@@ -710,3 +710,28 @@ Compared to the first measurement, an update with the options takes a third of t
 2D and about a quarter on KITTI. The slowest stages are now SGD (1.0 to 1.4 s) and the
 features (0.9 s); with the literal settings also the propagation of the many objects
 (0.8 to 1.0 s).
+
+### Compiling the SGD loop
+
+Each batch needs the weights left by the one before, so this loop cannot be replaced by
+array operations. It is now compiled with Numba, a new dependency, and runs on one
+thread. The algorithm is unchanged. "Before" is the state with the new clustering:
+
+| ms, fifth update | 2D, literal | 2D, with options | 0017, literal | 0017, with options | 0005, literal | 0005, with options |
+|---|---|---|---|---|---|---|
+| SGD before | 111 | 81 | 1618 | 1009 | 6043 | 1372 |
+| SGD after | 25 | 18 | 523 | 299 | 1563 | 441 |
+| Update before | 197 | 137 | 5147 | 2728 | 12147 | 3512 |
+| Update after | 110 | 78 | 4079 | 1975 | 7680 | 2647 |
+
+After five KITTI updates with both drives and both settings, the weights differ by at most
+1.1e-12, the same weights are exactly zero, and the predictions at `t* = 0` and `t* = 10`
+for a quarter of the held-out rays' points differ by at most 3e-13. Clusters and motion
+models are bit for bit the same, because they do not depend on the weights.
+
+Compiling takes about 0.6 s at the first training of every process. It is not included in
+the table and not cached between runs.
+
+In 2D, an update with the options now takes about as long as in the paper (78 ms against
+about 70 ms, on other data and another machine). On KITTI it takes 16 to 22 times as long.
+The features (0.8 to 1.0 s) and matching with ICP (0.4 to 0.7 s) are the slowest stages.

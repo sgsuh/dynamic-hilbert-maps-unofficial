@@ -1,8 +1,8 @@
 """Measure how long the stages of a map update take.
 
 Five consecutive frames are incorporated, one process at a time. Run nothing else on
-the machine meanwhile, since parallel runs slow each other down. Loading data is not
-included.
+the machine meanwhile, since parallel runs slow each other down. Loading data and
+compiling are not included.
 """
 
 import argparse
@@ -70,6 +70,9 @@ def main() -> None:
     args = parser.parse_args()
 
     models, frames = load_models(args), load_frames(args)
+    # The first training compiles the SGD loop, which is not part of the update time.
+    points, labels, dt = frames[0]
+    DynamicHilbertMap(*models).update(points[::100], labels[::100], dt, np.random.default_rng(0))
     times = defaultdict(float)
     for stage, (owner, name) in STAGES.items():
         record_time(owner, name, stage, times)

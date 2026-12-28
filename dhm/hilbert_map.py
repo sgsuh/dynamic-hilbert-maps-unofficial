@@ -7,12 +7,14 @@ from pathlib import Path
 
 import numpy as np
 import yaml
+from numba import njit
 from scipy.sparse import csr_matrix
 from scipy.special import expit
 
 from dhm.clustering import Clusters, quick_means
 
 PAIRS_PER_BLOCK = 2**16  # small enough for the arrays of a block to stay in the CPU cache
+STABILITY_BATCHES = 3  # batches used to estimate the largest stable learning rate
 
 
 @dataclass(frozen=True)
@@ -146,7 +148,7 @@ def objective(
     return float(losses.sum() + l2 * weights @ weights + l1 * np.abs(weights).sum())
 
 
-def stable_rate(features: csr_matrix, batch_size: int, n_batches: int = 3) -> float:
+def stable_rate(features: csr_matrix, batch_size: int) -> float:
     """Estimate the largest learning rate that keeps gradient steps stable.
 
     The summed logistic loss of a batch has curvature at most a quarter of the
@@ -154,7 +156,7 @@ def stable_rate(features: csr_matrix, batch_size: int, n_batches: int = 3) -> fl
     power iteration on the first few batches.
     """
     largest = 0.0
-    for start in range(0, min(features.shape[0], n_batches * batch_size), batch_size):
+    for start in range(0, min(features.shape[0], STABILITY_BATCHES * batch_size), batch_size):
         batch = features[start : start + batch_size]
         vector = np.ones(batch.shape[0])
         for _ in range(10):
@@ -167,12 +169,50 @@ def stable_rate(features: csr_matrix, batch_size: int, n_batches: int = 3) -> fl
     return np.inf if largest == 0 else 4 / largest
 
 
-def _regularize(
-    weights: np.ndarray, decay: np.ndarray | float, threshold: np.ndarray | float
-) -> np.ndarray:
-    """Scale the weights (L2), then move them toward zero by the threshold (L1)."""
-    scaled = decay * weights
-    return np.copysign(np.maximum(np.abs(scaled) - threshold, 0), scaled)
+@njit
+def _regularize(weight: float, decay: float, threshold: float) -> float:
+    """Scale a weight (L2), then move it toward zero by the threshold (L1)."""
+    scaled = decay * weight
+    return np.copysign(max(abs(scaled) - threshold, 0.0), scaled)
+
+
+@njit
+def _run_epoch(pointers, hinges, values, labels, order, weights, rate, size, l2, l1):
+    """Update ``weights`` with the points in the given order, ``size`` at a time.
+
+    The first three arguments are the arrays of the sparse feature matrix.
+    """
+    n = len(order)
+    n_batches = (n + size - 1) // size
+    # k steps of w -> soft(a w, b) equal soft(a^k w, b (1 + |a| + ... + |a|^(k-1))).
+    step = rate * size / n
+    decays, thresholds = np.ones(n_batches), np.zeros(n_batches)
+    for k in range(1, n_batches):
+        decays[k] = decays[k - 1] * (1 - 2 * l2 * step)
+        thresholds[k] = thresholds[k - 1] + l1 * step * abs(decays[k - 1])
+    applied = np.zeros(len(weights), dtype=np.int64)  # regularization steps per hinge
+    residuals = np.empty(size)
+    for index in range(n_batches):
+        batch = order[index * size : (index + 1) * size]
+        for k, point in enumerate(batch):
+            score = 0.0
+            for entry in range(pointers[point], pointers[point + 1]):
+                hinge = hinges[entry]
+                missed = index - applied[hinge]
+                if missed > 0:
+                    weights[hinge] = _regularize(weights[hinge], decays[missed], thresholds[missed])
+                    applied[hinge] = index
+                score += values[entry] * weights[hinge]
+            residuals[k] = -labels[point] / (1 + np.exp(labels[point] * score))
+        for k, point in enumerate(batch):
+            for entry in range(pointers[point], pointers[point + 1]):
+                weights[hinges[entry]] -= rate * residuals[k] * values[entry]
+    # The last batch can be smaller, so its step is applied separately.
+    step = rate * len(batch) / n
+    for hinge in range(len(weights)):
+        missed = n_batches - 1 - applied[hinge]
+        weight = _regularize(weights[hinge], decays[missed], thresholds[missed])
+        weights[hinge] = _regularize(weight, 1 - 2 * l2 * step, l1 * step)
 
 
 def train_sgd(
@@ -194,42 +234,27 @@ def train_sgd(
     end of the epoch. The result is the same up to rounding.
     """
     weights = weights.astype(float).copy()
+    labels = labels.astype(float)
     n, size = len(labels), config.batch_size
     if n == 0:
         return weights
-    n_batches = -(-n // size)
-    rate = config.learning_rate
+    rate = float(config.learning_rate)
     for epoch in range(config.epochs):
         order = rng.permutation(n)
-        shuffled, targets = features[order], labels[order]
         if epoch == 0:
-            rate = min(rate, stable_rate(shuffled, size))
-            # k steps of w -> soft(a w, b) equal soft(a^k w, b (1 + |a| + ... + |a|^(k-1))).
-            step = rate * size / n
-            decays = (1 - 2 * config.lambda_1 * step) ** np.arange(n_batches)
-            sums = np.concatenate([[0], np.cumsum(np.abs(decays[:-1]))])
-            thresholds = config.lambda_2 * step * sums
-        pointers, row_lengths = shuffled.indptr, np.diff(shuffled.indptr)
-        applied = np.zeros(len(weights), dtype=np.int32)  # regularization steps per hinge
-        for index in range(n_batches):
-            start, stop = index * size, min((index + 1) * size, n)
-            y = targets[start:stop]
-            entries = slice(pointers[start], pointers[stop])
-            hinges, values = shuffled.indices[entries], shuffled.data[entries]
-            # A hinge can be listed several times here, each time with the same result.
-            missed = index - applied[hinges]
-            current = _regularize(weights[hinges], decays[missed], thresholds[missed])
-            weights[hinges] = current
-            applied[hinges] = index
-            rows = np.repeat(np.arange(len(y)), row_lengths[start:stop])
-            scores = np.bincount(rows, values * current, minlength=len(y))
-            residual = -y * expit(-y * scores)
-            np.subtract.at(weights, hinges, rate * residual[rows] * values)
-        # The last batch can be smaller, so its step is applied separately.
-        missed = n_batches - 1 - applied
-        weights = _regularize(weights, decays[missed], thresholds[missed])
-        step = rate * len(y) / n
-        weights = _regularize(weights, 1 - 2 * config.lambda_1 * step, config.lambda_2 * step)
+            rate = min(rate, stable_rate(features[order[: STABILITY_BATCHES * size]], size))
+        _run_epoch(
+            features.indptr,
+            features.indices,
+            features.data,
+            labels,
+            order,
+            weights,
+            rate,
+            size,
+            float(config.lambda_1),
+            float(config.lambda_2),
+        )
     return weights
 
 
