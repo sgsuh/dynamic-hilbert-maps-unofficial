@@ -13,6 +13,8 @@ from scipy.special import expit
 
 from dhm.clustering import Clusters, quick_means
 
+HINGES_PER_CHUNK = 2000
+
 
 @dataclass(frozen=True)
 class StaticMapConfig:
@@ -59,15 +61,23 @@ def gaussian_features(
         return csr_matrix(shape)
     # A point within the Mahalanobis cutoff is always within this Euclidean radius.
     radii = cutoff * np.sqrt(np.linalg.eigvalsh(covariances)[:, -1])
-    neighbors = cKDTree(points).query_ball_point(means, radii * (1 + 1e-9))
-    hinge = np.repeat(np.arange(len(means)), [len(n) for n in neighbors])
-    point = np.concatenate([np.asarray(n, dtype=int) for n in neighbors])
-
-    offsets = points[point] - means[hinge]
     precisions = np.linalg.inv(covariances)
-    squared = np.einsum("ni,nij,nj->n", offsets, precisions[hinge], offsets)
-    keep = squared <= cutoff**2
-    return csr_matrix((np.exp(-0.5 * squared[keep]), (point[keep], hinge[keep])), shape=shape)
+    tree = cKDTree(points)
+    values, rows, columns = [], [], []
+    # Wide hinges have many candidate points, so only some hinges are held at once.
+    for start in range(0, len(means), HINGES_PER_CHUNK):
+        chunk = slice(start, start + HINGES_PER_CHUNK)
+        neighbors = tree.query_ball_point(means[chunk], radii[chunk] * (1 + 1e-9))
+        hinge = start + np.repeat(np.arange(len(neighbors)), [len(n) for n in neighbors])
+        point = np.concatenate([np.asarray(n, dtype=int) for n in neighbors])
+        offsets = points[point] - means[hinge]
+        squared = np.einsum("ni,nij,nj->n", offsets, precisions[hinge], offsets)
+        keep = squared <= cutoff**2
+        values.append(np.exp(-0.5 * squared[keep]))
+        rows.append(point[keep].astype(np.int32))
+        columns.append(hinge[keep].astype(np.int32))
+    indices = (np.concatenate(rows), np.concatenate(columns))
+    return csr_matrix((np.concatenate(values), indices), shape=shape)
 
 
 def objective(

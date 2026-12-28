@@ -115,6 +115,18 @@ class Tracklet:
             ]
         )
 
+    def net_speed(self, sequence: KittiSequence) -> float:
+        """Return the distance between the first and last position over time, in m/s.
+
+        It is zero for objects labelled in a single frame.
+        """
+        if len(self.positions) < 2:
+            return 0.0
+        path = self.world_positions(sequence.poses)
+        last = self.first_frame + len(path) - 1
+        duration = sequence.times[last] - sequence.times[self.first_frame]
+        return float(np.linalg.norm(path[-1] - path[0]) / duration)
+
 
 def transform_points(transform: np.ndarray, points: np.ndarray) -> np.ndarray:
     """Apply a 4x4 rigid transform to points of shape (N, 3)."""
@@ -236,18 +248,50 @@ class KittiSequence:
 
     def frame(self, index: int) -> KittiFrame:
         """Preprocess one scan; the result depends only on the seed and the index."""
-        config = self.config
-        rng = np.random.default_rng([config.seed, index])
+        rng = np.random.default_rng([self.config.seed, index])
+        points, is_ground = self._classify(index, rng)
+        return self._build(index, points, is_ground, self.config.free_rays, rng)
+
+    def split(self, index: int, test_fraction: float) -> tuple[KittiFrame, KittiFrame]:
+        """Preprocess one scan as two frames without common rays, for training and testing.
+
+        The test frame samples free space along all of its rays, so that every
+        test ray contributes in the same way, whether it hit an object or not.
+        """
+        if not 0 < test_fraction < 1:
+            raise ValueError("test_fraction must be between 0 and 1")
+        rng = np.random.default_rng([self.config.seed, index])
+        points, is_ground = self._classify(index, rng)
+        test = rng.random(len(points)) < test_fraction
+        return (
+            self._build(index, points[~test], is_ground[~test], self.config.free_rays, rng),
+            self._build(index, points[test], is_ground[test], len(points), rng),
+        )
+
+    def _classify(self, index: int, rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
+        """Return the points outside ``min_range`` and a mask of those on the ground."""
         points = self.scan(index)
         ranges = np.linalg.norm(points, axis=1)
-        keep = ranges >= config.min_range
-        points, ranges = points[keep], ranges[keep]
-        near = ranges <= config.max_range
+        keep = ranges >= self.config.min_range
+        points, near = points[keep], ranges[keep] <= self.config.max_range
         is_ground = np.zeros(len(points), dtype=bool)
-        is_ground[near] = ground_mask(points[near], config.ground, rng)
+        is_ground[near] = ground_mask(points[near], self.config.ground, rng)
+        return points, is_ground
 
+    def _build(
+        self,
+        index: int,
+        points: np.ndarray,
+        is_ground: np.ndarray,
+        n_free_rays: int,
+        rng: np.random.Generator,
+    ) -> KittiFrame:
+        """Sample free space and transform the points to the world frame."""
+        config = self.config
+        ranges = np.linalg.norm(points, axis=1)
+        near = ranges <= config.max_range
         # Farther returns still show that their rays are free up to the maximum range.
-        rays = rng.choice(len(points), min(config.free_rays, len(points)), replace=False)
+        rays = rng.choice(len(points), min(n_free_rays, len(points)), replace=False)
         free, _ = sample_free_points(
             np.zeros(3),
             points[rays] / ranges[rays, None],

@@ -234,3 +234,19 @@ def test_ground_fit_rejects_scans_without_ground():
     wall = np.column_stack([rng.uniform(-9, 9, 500), np.full(500, 5.0), rng.uniform(0, 9, 500)])
     with pytest.raises(ValueError, match="horizontal plane"):
         fit_ground_plane(wall, config, rng)
+
+
+def test_split_gives_disjoint_rays(sequence):
+    train, test = sequence.split(1, 0.25)
+    whole = sequence.frame(1)
+
+    def rows(frame):
+        return {tuple(p) for p in np.concatenate([frame.occupied, frame.ground]).round(6)}
+
+    assert not rows(train) & rows(test)
+    assert rows(train) | rows(test) == rows(whole)
+    assert 0.15 < len(rows(test)) / len(rows(whole)) < 0.35
+
+
+def test_parked_object_has_no_net_speed(sequence):
+    assert sequence.tracklets()[0].net_speed(sequence) < 1e-3

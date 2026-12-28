@@ -194,3 +194,75 @@ same from above.
   0.22 m/s (pose and labelling error), every moving one at or above 1.05 m/s.
 - A single plane does not follow slopes. The rising terrain on the left of 0017
   stays in the data as occupied.
+
+## KITTI predictions
+
+`scripts/evaluate_kitti.py`, comparable in purpose to Table III. Five scans are
+incorporated, then the map is queried `t*` scans (0.1 s each) ahead. HM is trained
+on the fifth scan only. Runs start every 4 scans in 0017 (12 runs) and every 8 in
+0005 (18 runs), with one random seed. Only rays kept out of training are scored,
+and only near labelled objects that moved ([details](deviations.md#kitti-data)).
+
+"With options" stands for `--link-ratio 2 --noise 0.001 --weight-decay incremental
+--density-check same_class`, none of which is in the paper. They were chosen on the
+synthetic scene and not tuned on KITTI. Their individual effects were not measured
+here.
+
+| F-measure at t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **0017, static sensor** | | | | | | |
+| HM | 0.715 | 0.478 | 0.079 | 0.000 | 0.000 | 0.000 |
+| DHM, literal | 0.440 | 0.048 | 0.006 | 0.000 | 0.000 | 0.000 |
+| DHM, with options | 0.764 | 0.684 | 0.599 | 0.468 | 0.324 | 0.213 |
+| + `free_half_life` 8 | 0.764 | 0.678 | 0.591 | 0.465 | 0.332 | 0.256 |
+| + `free_yields` | 0.764 | 0.674 | 0.595 | 0.473 | 0.344 | 0.248 |
+| + both | 0.764 | 0.670 | 0.586 | 0.457 | 0.335 | 0.258 |
+| Paper, DHM | 0.858 | | | | | 0.649 |
+| **0005, moving sensor** | | | | | | |
+| HM | 0.658 | 0.445 | 0.180 | 0.128 | 0.081 | 0.071 |
+| DHM, literal | 0.344 | 0.338 | 0.181 | 0.021 | 0.007 | 0.008 |
+| DHM, with options | 0.710 | 0.668 | 0.564 | 0.440 | 0.294 | 0.233 |
+| + `free_half_life` 8 | 0.710 | 0.661 | 0.556 | 0.431 | 0.286 | 0.219 |
+| + `free_yields` | 0.710 | 0.660 | 0.560 | 0.434 | 0.291 | 0.224 |
+| + both | 0.710 | 0.654 | 0.545 | 0.420 | 0.277 | 0.215 |
+| Paper, DHM | 0.837 | | | | | 0.625 |
+
+- **The results of the paper are not reproduced.** Its sequences and scoring areas
+  are unknown, so the numbers are not directly comparable, but the literal settings
+  fall below HM at almost every step, and even with the options the F-measure drops
+  much faster than in the paper.
+- With the options, DHM is better than HM at every `t*` on both drives.
+- The free-space options, which help a lot in the synthetic scene, make little
+  difference here.
+- At `t* = 0` recall is about 0.99 and precision 0.55 to 0.62 (with options): free
+  points near surfaces are often predicted as occupied.
+- An update takes 7 s for the first scan and up to 31 s for the fifth with the
+  options (41 s literal), measured with several runs in parallel. The paper reports
+  about 0.12 s.
+
+### Velocity errors
+
+Velocity after five scans compared with the labels, both with `--noise 0.001`, for
+the largest segment of each object (median / mean error in m/s):
+
+| | Label speed | Link 2 r_c | Link r_c (paper) |
+|---|---|---|---|
+| 0017, cars (14 cases) | 10.8 | 0.46 / 2.04 | 1.83 / 3.96 |
+| 0005, van (18) | 6.0 | 0.54 / 1.67 | 4.49 / 4.78 |
+| 0005, cyclist (18) | 4.8 | 0.13 / 0.16 | 0.26 / 0.63 |
+
+With a link distance of `r_c`, cars split into about 7 segments and the van into 6;
+with `2 r_c` into about 2.
+
+As a diagnosis only, the velocities of the moving objects were replaced by those of
+the labels before predicting ("with options", same trained maps). This is not a
+result of the method, since it uses the labels:
+
+| F-measure at t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| 0017, label velocities | 0.764 | 0.730 | 0.727 | 0.666 | 0.578 | 0.485 |
+| 0005, label velocities | 0.710 | 0.681 | 0.602 | 0.498 | 0.365 | 0.295 |
+
+Wrong velocities therefore explain about half of the loss from `t* = 0` to 10 in
+0017, but only a small part in 0005. The rest is unexplained. This diagnosis and the
+velocity comparison were one-off scripts that are not in the repository.

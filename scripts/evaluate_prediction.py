@@ -90,9 +90,8 @@ def run(scene, static, motion, configs, horizons, whole_scene, case):
     return counts, 1000 * np.mean(times[1:])
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--scene", type=Path, default=Path("configs/synthetic_2d.yaml"))
+def add_model_arguments(parser: argparse.ArgumentParser) -> None:
+    """Add the options that select the configurations and the horizons."""
     parser.add_argument("--static", type=Path, default=Path("configs/static_map.yaml"))
     parser.add_argument("--motion", type=Path, default=Path("configs/motion.yaml"))
     parser.add_argument("--dhm", type=Path, default=Path("configs/dhm.yaml"))
@@ -109,16 +108,10 @@ def main() -> None:
         help="also evaluate the free-space options with these half-lives (steps)",
     )
     parser.add_argument("--horizons", type=int, nargs="+", default=[0, 1, 3, 5, 8, 10])
-    parser.add_argument("--start-step", type=int, default=4, help="interval of starting frames")
-    parser.add_argument(
-        "--whole-scene", action="store_true", help="score all test points, not only dynamic areas"
-    )
-    parser.add_argument("--seeds", type=int, default=5)
-    parser.add_argument("--first-seed", type=int, default=0)
-    parser.add_argument("--workers", type=int, default=8)
-    args = parser.parse_args()
 
-    scene = SyntheticScene.from_yaml(args.scene)
+
+def load_models(args: argparse.Namespace) -> tuple[StaticMapConfig, MotionConfig, DhmConfig]:
+    """Read the configurations and apply the overrides from the command line."""
     static = StaticMapConfig.from_yaml(args.static)
     motion = MotionConfig.from_yaml(args.motion)
     config = DhmConfig.from_yaml(args.dhm)
@@ -133,6 +126,39 @@ def main() -> None:
         config = replace(config, density_check=args.density_check)
     if args.no_warm_start:
         config = replace(config, warm_start=False)
+    return static, motion, config
+
+
+def print_tables(counts: np.ndarray, names: list[str], horizons: list[int]) -> None:
+    """Print scores from counts of shape (names, horizons, 3)."""
+    correct, predicted, actual = np.moveaxis(counts, -1, 0)
+    tables = {
+        "F-measure": 2 * correct / (predicted + actual),
+        "Precision": correct / np.maximum(predicted, 1),
+        "Recall": correct / actual,
+    }
+    for title, table in tables.items():
+        print(f"\n| {title} at t* = | " + " | ".join(map(str, horizons)) + " |")
+        print("|---" * (len(horizons) + 1) + "|")
+        for name, row in zip(names, table, strict=True):
+            print(f"| {name} | " + " | ".join(f"{value:.3f}" for value in row) + " |")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--scene", type=Path, default=Path("configs/synthetic_2d.yaml"))
+    add_model_arguments(parser)
+    parser.add_argument("--start-step", type=int, default=4, help="interval of starting frames")
+    parser.add_argument(
+        "--whole-scene", action="store_true", help="score all test points, not only dynamic areas"
+    )
+    parser.add_argument("--seeds", type=int, default=5)
+    parser.add_argument("--first-seed", type=int, default=0)
+    parser.add_argument("--workers", type=int, default=8)
+    args = parser.parse_args()
+
+    scene = SyntheticScene.from_yaml(args.scene)
+    static, motion, config = load_models(args)
 
     last_start = scene.n_frames - N_TRAINING_FRAMES - max(args.horizons)
     seeds = range(args.first_seed, args.first_seed + args.seeds)
@@ -144,22 +170,12 @@ def main() -> None:
     ]
     with ProcessPoolExecutor(args.workers) as executor:
         counts, times = zip(*executor.map(run, *shared, cases), strict=True)
-    correct, predicted, actual = np.moveaxis(np.sum(counts, axis=0), -1, 0)
     noise = motion.motion_model.process_noise or static.cluster_resolution
     print(
         f"{len(cases)} runs, link = {motion.link_distance_ratio:g} r_c, Q = {noise:g}, {config}, "
         f"update {np.mean(times):.0f} ms"
     )
-    tables = {
-        "F-measure": 2 * correct / (predicted + actual),
-        "Precision": correct / np.maximum(predicted, 1),
-        "Recall": correct / actual,
-    }
-    for title, table in tables.items():
-        print(f"\n| {title} at t* = | " + " | ".join(map(str, args.horizons)) + " |")
-        print("|---" * (len(args.horizons) + 1) + "|")
-        for name, row in zip(("HM", *variants), table, strict=True):
-            print(f"| {name} | " + " | ".join(f"{value:.3f}" for value in row) + " |")
+    print_tables(np.sum(counts, axis=0), ["HM", *variants], args.horizons)
 
 
 if __name__ == "__main__":

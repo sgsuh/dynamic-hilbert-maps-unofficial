@@ -25,8 +25,8 @@ and both distances are also arbitrary choices.
 
 The paper compensates ego-motion with GPS/IMU data and shows a sensor range of
 40 m. It names neither the sequences nor any other preprocessing. Parameters are in
-`configs/kitti.yaml`; all except the range are **arbitrary choices**. The loader
-has not been run on real data yet.
+`configs/kitti.yaml`; all except the range are **arbitrary choices**. The
+evaluation protocol is described in [results.md](results.md).
 
 | Topic | Here |
 |---|---|
@@ -36,6 +36,9 @@ has not been run on real data yet.
 | Recording vehicle | Returns closer than 2.5 m are dropped |
 | Free space | Sampled every 1 m along 5000 random rays per scan, including rays that end on the ground or beyond 40 m |
 | Directions without a return | Not in the files, so no free space is sampled there |
+| Scoring area | The paper marks dynamic areas by hand and does not publish them. Here: labelled boxes of objects with a net speed of at least 0.5 m/s, plus 1 m, over all frames from `t* = 0` to 10 |
+| Test data | 20 % of the rays of every scan are kept out of training and only they are scored; the paper does not say how it separates the two |
+| Training history | Five scans, which the paper states for its 2D experiments only |
 
 ## Static map
 
