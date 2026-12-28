@@ -266,3 +266,54 @@ result of the method, since it uses the labels:
 Wrong velocities therefore explain about half of the loss from `t* = 0` to 10 in
 0017, but only a small part in 0005. The rest is unexplained. This diagnosis and the
 velocity comparison were one-off scripts that are not in the repository.
+
+### Causes of the decline
+
+One-off analyses on the same drives, not in the repository. All use the settings
+"with options" unless stated otherwise.
+
+**Inconsistent segmentation.** Objects are matched by their closest clusters, so when
+a car splits differently in two scans, its body can be matched to a small fragment.
+In 0017 the largest segment of a car has a mean velocity error of 0.54 m/s per scan
+pair if the matched segments have similar sizes (37 pairs), and 6.98 m/s if the
+sizes differ by more than a factor of 1.5 (4 pairs). A larger link distance reduces
+this, but merges people and cyclists with nearby structure:
+
+| Mean velocity error (m/s) | 2 r_c | 3 r_c | 4 r_c |
+|---|---|---|---|
+| 0017, cars (41 pairs) | 1.17 | 1.01 | 0.63 |
+| 0005, van (48) | 0.68 | 0.42 | 0.44 |
+| 0005, cyclist (51) | 0.31 | 0.31 | 2.19 |
+
+| F-measure at t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| 0017, 2 r_c | 0.764 | 0.684 | 0.599 | 0.468 | 0.324 | 0.213 |
+| 0017, 3 r_c | 0.786 | 0.743 | 0.707 | 0.582 | 0.426 | 0.321 |
+| 0017, 4 r_c | 0.794 | 0.764 | 0.737 | 0.624 | 0.478 | 0.375 |
+| 0005, 2 r_c | 0.710 | 0.668 | 0.564 | 0.440 | 0.294 | 0.233 |
+| 0005, 3 r_c | 0.711 | 0.675 | 0.571 | 0.446 | 0.300 | 0.262 |
+| 0005, 4 r_c | 0.709 | 0.658 | 0.553 | 0.409 | 0.276 | 0.250 |
+
+These rows compare settings on the evaluation data itself. Picking the best one would
+be tuning on the test data, so it should not be reported as an independent result.
+
+**Spurious motion of static structure.** In nine maps of 0005, 62 % of the objects
+outside the moving labels have an estimated speed above 0.5 m/s. Some may be real but
+unlabelled movers. Stopping all of them, in addition to using label velocities for
+the labelled ones, shows the effect (a diagnosis that uses labels, not a result):
+
+| F-measure at t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| 0017, label velocities | 0.764 | 0.730 | 0.727 | 0.666 | 0.578 | 0.485 |
+| 0017, and all others stopped | 0.764 | 0.723 | 0.718 | 0.647 | 0.559 | 0.471 |
+| 0005, label velocities | 0.710 | 0.681 | 0.602 | 0.498 | 0.365 | 0.295 |
+| 0005, and all others stopped | 0.710 | 0.684 | 0.630 | 0.556 | 0.422 | 0.354 |
+
+**Constant velocity.** Extrapolating the labels themselves at constant velocity misses
+the true position after 10 scans by a median of 0.19 m for the cars in 0017, but
+0.42 m for the van and 0.51 m for the cyclist in 0005, which turn or change speed.
+Hinges are only about 0.1 m wide, so this probably matters, but its effect on the
+F-measure was not isolated.
+
+Even with both corrections the F-measure in 0005 halves by `t* = 10`. The rest of the
+decline is unexplained; surfaces that become visible later are one possible reason.
