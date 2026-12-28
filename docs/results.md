@@ -465,8 +465,9 @@ the cause. "Others" are the segments outside the moving labels above 0.5 m/s:
   was observed or not, so its meaning depends on the density of the free points.
 - The test treats missing evidence as rest. That is the underlying defect: these five
   cases had evidence for neither rest nor motion.
-- The F-measure was not recomputed, so it is not shown that the wrong holds explain
-  all of its decrease in 0005.
+- The F-measure was not recomputed with denser free space. [Later results](#confirmed-rest-on-kitti)
+  show that the wrong holds explain the decrease near moving objects in 0005, but not
+  the one over the whole scene.
 
 ### Holding only confirmed objects at rest
 
@@ -474,8 +475,8 @@ the cause. "Others" are the segments outside the moving labels above 0.5 m/s:
 addresses this defect. It was developed on `configs/synthetic_2d_far.yaml`, a scene with
 vehicles up to 43 m away, where free space is sampled along 72 of 1441 beams to imitate
 the sparse free space of KITTI. The results below use 5 seeds that were not used to
-choose the options (20 to 24) and a link distance of 2 r_c. KITTI was not used, and
-the option **has not been evaluated on KITTI yet**.
+choose the options (20 to 24) and a link distance of 2 r_c. KITTI was not used to
+choose them; its results follow [below](#confirmed-rest-on-kitti).
 
 Mean velocity error after five frames in m/s, from `scripts/evaluate_tracking.py`:
 
@@ -525,3 +526,49 @@ same_class`:
   was not added.
 - Static structure in KITTI is less regular than these walls, so fewer of its places
   may be confirmed and more spurious motion may remain there.
+
+### Confirmed rest on KITTI
+
+Same protocol as [before](#the-same-options-on-kitti), one random seed, with the values
+fixed on synthetic data (0.05, 0.8, 4 earlier frames). All rows use `grouped`. The
+drives are not independent test data, because the defect was found on 0005.
+
+| F-measure at t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **0017, near moving objects** | | | | | | |
+| `grouped` | 0.787 | 0.740 | 0.684 | 0.565 | 0.398 | 0.298 |
+| + `moving_share` | 0.787 | 0.740 | 0.683 | 0.565 | 0.395 | 0.291 |
+| + `resting_share` | 0.787 | 0.740 | 0.684 | 0.566 | 0.398 | 0.298 |
+| **0005, near moving objects** | | | | | | |
+| `grouped` | 0.713 | 0.681 | 0.601 | 0.499 | 0.347 | 0.277 |
+| + `moving_share` | 0.709 | 0.674 | 0.585 | 0.481 | 0.330 | 0.272 |
+| + `resting_share` | 0.713 | 0.680 | 0.598 | 0.495 | 0.344 | 0.280 |
+| **0017, whole scene** | | | | | | |
+| HM | 0.681 | 0.660 | 0.606 | 0.583 | 0.571 | 0.566 |
+| `grouped` | 0.743 | 0.741 | 0.724 | 0.696 | 0.638 | 0.598 |
+| + `moving_share` | 0.751 | 0.751 | 0.741 | 0.722 | 0.673 | 0.640 |
+| + `resting_share` | 0.751 | 0.751 | 0.740 | 0.721 | 0.671 | 0.638 |
+| **0005, whole scene** | | | | | | |
+| HM | 0.762 | 0.752 | 0.723 | 0.700 | 0.654 | 0.621 |
+| `grouped` | 0.809 | 0.802 | 0.776 | 0.743 | 0.692 | 0.656 |
+| + `moving_share` | 0.807 | 0.801 | 0.775 | 0.739 | 0.681 | 0.647 |
+| + `resting_share` | 0.806 | 0.800 | 0.774 | 0.736 | 0.678 | 0.643 |
+
+Velocities after five scans, from a one-off script that is not in the repository:
+
+| | `grouped` | + `moving_share` | + `resting_share` |
+|---|---|---|---|
+| 0005, van: wrong holds | 0 of 72 | 5 of 72 | 0 of 72 |
+| 0005, van: median / mean error (m/s) | 0.35 / 0.69 | 0.35 / 1.10 | 0.35 / 0.69 |
+| 0017, others above 0.5 m/s | 35 % | 8 % | 13 % |
+| 0005, others above 0.5 m/s | 46 % | 16 % | 32 % |
+
+- `resting_share` removes the wrong holds, and the F-measure near moving objects is
+  within 0.004 of `grouped` alone again.
+- Over the whole scene the stationary test helps in 0017 (0.638 against 0.598 at
+  `t* = 10`), but in 0005 it stays below `grouped` alone (0.643 against 0.656), although
+  it halts part of the spurious motion. `resting_share` does not change that, so the
+  wrong holds of the van are not the reason. The reason is unknown; 0005 is the drive
+  with a moving sensor.
+- No setting is best on both drives. The paper is still not reproduced: at `t* = 10`
+  the best values near moving objects are 0.298 and 0.280, against 0.649 and 0.625.
