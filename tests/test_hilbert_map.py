@@ -77,6 +77,41 @@ def test_strong_l1_penalty_gives_exactly_zero_weights(config):
     np.testing.assert_array_equal(train_sgd(features, labels, np.ones(5), config, rng), 0)
 
 
+def train_every_hinge_each_step(features, labels, weights, config, rng):
+    """SGD as defined, regularizing all hinges after every batch."""
+    n = len(labels)
+    for epoch in range(config.epochs):
+        order = rng.permutation(n)
+        if epoch == 0:
+            rate = min(config.learning_rate, stable_rate(features[order], config.batch_size))
+        for start in range(0, n, config.batch_size):
+            chosen = order[start : start + config.batch_size]
+            batch, y = features[chosen], labels[chosen]
+            step = rate * len(y) / n
+            weights = weights + rate * (batch.T @ (y * expit(-y * (batch @ weights))))
+            weights = (1 - 2 * config.lambda_1 * step) * weights
+            weights = np.sign(weights) * np.maximum(np.abs(weights) - config.lambda_2 * step, 0)
+    return weights
+
+
+@pytest.mark.parametrize("n_points", [40, 640, 650])
+@pytest.mark.parametrize(("l2", "l1"), [(0.01, 0.001), (1.0, 0.5), (0.0, 0.5), (12.0, 0.1)])
+def test_delayed_regularization_gives_the_same_weights(config, n_points, l2, l1):
+    rng = np.random.default_rng(5)
+    points = rng.uniform(-10, 10, (n_points, 2))
+    labels = np.where(rng.random(n_points) < 0.5, 1, -1)
+    # Narrow hinges, some of them out of reach of every point.
+    means, covariances = rng.uniform(-15, 15, (400, 2)), np.tile(0.1 * np.eye(2), (400, 1, 1))
+    features = gaussian_features(points, means, covariances, 4.0)
+    initial = rng.normal(size=400)
+    config = replace(config, lambda_1=l2, lambda_2=l1, epochs=3)
+    arguments = (features, labels, initial, config)
+    expected = train_every_hinge_each_step(*arguments, np.random.default_rng(6))
+    result = train_sgd(*arguments, np.random.default_rng(6))
+    np.testing.assert_allclose(result, expected, rtol=1e-9, atol=1e-12)
+    assert np.any(expected != 0)
+
+
 def test_map_separates_occupied_and_free_space(config):
     rng = np.random.default_rng(3)
     wall = np.stack([np.linspace(-2, 2, 200), rng.normal(3, 0.02, 200)], axis=1)

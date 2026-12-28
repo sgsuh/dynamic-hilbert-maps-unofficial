@@ -109,6 +109,14 @@ def stable_rate(features: csr_matrix, batch_size: int, n_batches: int = 3) -> fl
     return np.inf if largest == 0 else 4 / largest
 
 
+def _regularize(
+    weights: np.ndarray, decay: np.ndarray | float, threshold: np.ndarray | float
+) -> np.ndarray:
+    """Scale the weights (L2), then move them toward zero by the threshold (L1)."""
+    scaled = decay * weights
+    return np.copysign(np.maximum(np.abs(scaled) - threshold, 0), scaled)
+
+
 def train_sgd(
     features: csr_matrix,
     labels: np.ndarray,
@@ -122,24 +130,48 @@ def train_sgd(
     the regularizer. The L1 term is applied by soft thresholding, which gives
     exact zeros instead of oscillating around them. The learning rate is capped
     at the stability limit, which matters when many wide hinges overlap.
+
+    A batch reaches few hinges, so the others are regularized later: the steps a
+    hinge has missed are applied together when a batch next reaches it, and at the
+    end of the epoch. The result is the same up to rounding.
     """
     weights = weights.astype(float).copy()
-    n = len(labels)
+    n, size = len(labels), config.batch_size
+    if n == 0:
+        return weights
+    n_batches = -(-n // size)
     rate = config.learning_rate
     for epoch in range(config.epochs):
         order = rng.permutation(n)
         shuffled, targets = features[order], labels[order]
         if epoch == 0:
-            rate = min(rate, stable_rate(shuffled, config.batch_size))
-        for start in range(0, n, config.batch_size):
-            batch = shuffled[start : start + config.batch_size]
-            y = targets[start : start + config.batch_size]
-            step = rate * len(y) / n
-            residual = -y * expit(-y * (batch @ weights))
-            weights -= rate * (batch.T @ residual)
-            weights -= 2 * config.lambda_1 * step * weights
-            shrink = np.maximum(np.abs(weights) - config.lambda_2 * step, 0)
-            weights = np.sign(weights) * shrink
+            rate = min(rate, stable_rate(shuffled, size))
+            # k steps of w -> soft(a w, b) equal soft(a^k w, b (1 + |a| + ... + |a|^(k-1))).
+            step = rate * size / n
+            decays = (1 - 2 * config.lambda_1 * step) ** np.arange(n_batches)
+            sums = np.concatenate([[0], np.cumsum(np.abs(decays[:-1]))])
+            thresholds = config.lambda_2 * step * sums
+        pointers, row_lengths = shuffled.indptr, np.diff(shuffled.indptr)
+        applied = np.zeros(len(weights), dtype=np.int32)  # regularization steps per hinge
+        for index in range(n_batches):
+            start, stop = index * size, min((index + 1) * size, n)
+            y = targets[start:stop]
+            entries = slice(pointers[start], pointers[stop])
+            hinges, values = shuffled.indices[entries], shuffled.data[entries]
+            # A hinge can be listed several times here, each time with the same result.
+            missed = index - applied[hinges]
+            current = _regularize(weights[hinges], decays[missed], thresholds[missed])
+            weights[hinges] = current
+            applied[hinges] = index
+            rows = np.repeat(np.arange(len(y)), row_lengths[start:stop])
+            scores = np.bincount(rows, values * current, minlength=len(y))
+            residual = -y * expit(-y * scores)
+            np.subtract.at(weights, hinges, rate * residual[rows] * values)
+        # The last batch can be smaller, so its step is applied separately.
+        missed = n_batches - 1 - applied
+        weights = _regularize(weights, decays[missed], thresholds[missed])
+        step = rate * len(y) / n
+        weights = _regularize(weights, 1 - 2 * config.lambda_1 * step, config.lambda_2 * step)
     return weights
 
 

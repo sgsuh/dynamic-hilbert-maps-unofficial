@@ -577,7 +577,8 @@ Velocities after five scans, from a one-off script that is not in the repository
 
 `scripts/benchmark_update.py`, one process with nothing else running, on an AMD Ryzen 9
 7945HX. The table shows the fifth and slowest of five updates in milliseconds (median
-of 3 runs in 2D, a single run on KITTI). "With options" is `--link-ratio 2 --noise
+of 3 runs in 2D, a single run on KITTI). Updates start at frame 0, and at frame 64 in
+0005 (`--start 64`). "With options" is `--link-ratio 2 --noise
 0.001 --weight-decay incremental --density-check same_class --matching grouped`.
 
 | ms | 2D, literal | 2D, with options | 0017, literal | 0017, with options | 0005, literal | 0005, with options |
@@ -609,3 +610,27 @@ down by a factor of up to four.
 - **ICP** aligns hundreds of small static objects with Python overhead for each one. The
   stationary test skips most of them (0.6 s instead of 1.4 s in 0017).
 - **Clustering** is a Python loop over the seeds, with a constant time per scan.
+
+### Delayed regularization in SGD
+
+`train_sgd` now regularizes only the hinges that a batch reaches. The steps a hinge has
+missed are applied together when it is next reached, and at the end of each epoch. The
+same measurement as above, before and after the change:
+
+| ms, fifth update | 2D, literal | 2D, with options | 0017, literal | 0017, with options | 0005, literal | 0005, with options |
+|---|---|---|---|---|---|---|
+| SGD before | 158 | 153 | 7468 | 7337 | 8785 | 7400 |
+| SGD after | 109 | 84 | 1652 | 1077 | 6132 | 1378 |
+| Update before | 479 | 405 | 19520 | 12066 | 29954 | 12804 |
+| Update after | 414 | 325 | 13910 | 5838 | 27180 | 6695 |
+
+The results are the same up to rounding. After five KITTI updates starting at frame 0,
+for both drives and both settings, the weights differ by at most 8e-12 (the largest
+weight is about 5), the same weights are exactly zero, and the predictions at `t* = 0`
+for the held-out rays of the last scan differ by at most 2e-12. The F-measures above were
+therefore not computed again.
+
+The gain is small for 0005 with the literal settings, because wide hinges give each point
+many nonzero features and the time then goes to these. With the options, computing the
+features is now the slowest stage (1.8 to 2.1 s); matching, clustering and SGD take 1.0
+to 1.9 s each.
