@@ -97,6 +97,7 @@ def add_model_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--motion", type=Path, default=Path("configs/motion.yaml"))
     parser.add_argument("--dhm", type=Path, default=Path("configs/dhm.yaml"))
     parser.add_argument("--link-ratio", type=float, help="override link_distance_ratio")
+    parser.add_argument("--min-clusters", type=int, help="override min_clusters (n_c)")
     parser.add_argument("--matching", choices=["closest", "grouped"])
     parser.add_argument("--moving-share", type=float, help="override moving_share")
     parser.add_argument("--moving-history", type=int, help="override moving_history")
@@ -122,6 +123,8 @@ def load_models(args: argparse.Namespace) -> tuple[StaticMapConfig, MotionConfig
     config = DhmConfig.from_yaml(args.dhm)
     if args.link_ratio:
         motion = replace(motion, link_distance_ratio=args.link_ratio)
+    if args.min_clusters:
+        motion = replace(motion, min_clusters=args.min_clusters)
     if args.matching:
         motion = replace(motion, matching=args.matching)
     if args.moving_share:

@@ -573,6 +573,137 @@ Velocities after five scans, from a one-off script that is not in the repository
 - No setting is best on both drives. The paper is still not reproduced: at `t* = 10`
   the best values near moving objects are 0.298 and 0.280, against 0.649 and 0.625.
 
+## Smallest object `n_c`
+
+The paper drops objects with fewer than `n_c` clusters as noise but does not give the
+value. The default of 3 is an arbitrary choice. `--min-clusters` overrides it. Dropped
+clusters are not added to `H_a` either, so `n_c` changes both which objects get a motion
+and which occupied clusters are in the map.
+
+"With options" is `--link-ratio 2 --noise 0.001 --weight-decay incremental
+--density-check same_class --matching grouped`. The far scene is
+`synthetic_2d_far`. Share of the occupied clusters of one scan that is dropped:
+
+| `n_c` = | 1 | 3 | 5 | 10 | 20 |
+|---|---|---|---|---|---|
+| **With options (link distance `2 r_c`)** | | | | | |
+| Synthetic | 0 % | 0 % | 0 % | 0 % | 19 % |
+| Synthetic, far | 0 % | 3 % | 3 % | 6 % | 14 % |
+| 0017 | 0 % | 2 % | 4 % | 10 % | 20 % |
+| 0005 | 0 % | 2 % | 3 % | 5 % | 9 % |
+| **Literal (link distance `r_c`)** | | | | | |
+| Synthetic | 0 % | 8 % | 32 % | 49 % | 76 % |
+| Synthetic, far | 0 % | 18 % | 43 % | 78 % | 89 % |
+| 0017 | 0 % | 22 % | 37 % | 57 % | 69 % |
+| 0005 | 0 % | 8 % | 14 % | 23 % | 31 % |
+
+### Synthetic data
+
+F-measure in the dynamic areas, five random seeds:
+
+| F-measure at t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **Synthetic, with options** | | | | | | |
+| HM | 0.941 | 0.811 | 0.609 | 0.419 | 0.115 | 0.011 |
+| `n_c` = 1 | 0.956 | 0.888 | 0.698 | 0.469 | 0.086 | 0.016 |
+| `n_c` = 3 | 0.955 | 0.887 | 0.700 | 0.474 | 0.091 | 0.016 |
+| `n_c` = 5 | 0.955 | 0.887 | 0.697 | 0.477 | 0.097 | 0.016 |
+| `n_c` = 10 | 0.955 | 0.887 | 0.695 | 0.470 | 0.093 | 0.015 |
+| `n_c` = 20 | 0.943 | 0.873 | 0.698 | 0.467 | 0.088 | 0.014 |
+| **Synthetic, far, with options** | | | | | | |
+| HM | 0.776 | 0.451 | 0.324 | 0.219 | 0.118 | 0.055 |
+| `n_c` = 1 | 0.785 | 0.743 | 0.674 | 0.570 | 0.486 | 0.419 |
+| `n_c` = 3 | 0.807 | 0.773 | 0.733 | 0.681 | 0.616 | 0.560 |
+| `n_c` = 5 | 0.808 | 0.775 | 0.733 | 0.683 | 0.614 | 0.558 |
+| `n_c` = 10 | 0.806 | 0.771 | 0.728 | 0.674 | 0.605 | 0.540 |
+| `n_c` = 20 | 0.654 | 0.617 | 0.547 | 0.479 | 0.427 | 0.390 |
+| **Synthetic, literal** | | | | | | |
+| `n_c` = 1 | 0.918 | 0.284 | 0.173 | 0.277 | 0.039 | 0.000 |
+| `n_c` = 3 | 0.920 | 0.314 | 0.201 | 0.314 | 0.056 | 0.000 |
+| `n_c` = 5 | 0.930 | 0.374 | 0.232 | 0.364 | 0.077 | 0.000 |
+| `n_c` = 10 | 0.910 | 0.611 | 0.398 | 0.443 | 0.103 | 0.000 |
+| `n_c` = 20 | 0.882 | 0.763 | 0.533 | 0.442 | 0.090 | 0.000 |
+| **Synthetic, far, literal** | | | | | | |
+| `n_c` = 1 | 0.389 | 0.455 | 0.305 | 0.050 | 0.025 | 0.001 |
+| `n_c` = 3 | 0.402 | 0.461 | 0.309 | 0.104 | 0.018 | 0.000 |
+| `n_c` = 5 | 0.424 | 0.478 | 0.326 | 0.101 | 0.025 | 0.000 |
+| `n_c` = 10 | 0.479 | 0.519 | 0.337 | 0.106 | 0.061 | 0.005 |
+| `n_c` = 20 | 0.347 | 0.340 | 0.256 | 0.105 | 0.083 | 0.018 |
+
+- With the options, 3, 5 and 10 are close to each other. In the far scene 1 and 20 are
+  clearly worse.
+- With the literal settings a larger `n_c` often helps, but no value makes DHM better
+  than HM at `t* = 1` in the first scene. The segments are small there, so a large `n_c`
+  removes most of the occupied clusters.
+
+### KITTI
+
+Same protocol as [before](#the-same-options-on-kitti), with the options. Rows are means
+over three random seeds, except those marked with (1), which are one seed.
+
+| F-measure at t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **0017, near moving objects** | | | | | | |
+| `n_c` = 1 (1) | 0.785 | 0.737 | 0.680 | 0.566 | 0.394 | 0.294 |
+| `n_c` = 3 | 0.781 | 0.740 | 0.678 | 0.567 | 0.387 | 0.299 |
+| `n_c` = 5 | 0.782 | 0.739 | 0.676 | 0.555 | 0.367 | 0.291 |
+| `n_c` = 10 | 0.780 | 0.732 | 0.673 | 0.554 | 0.360 | 0.281 |
+| `n_c` = 20 (1) | 0.786 | 0.734 | 0.677 | 0.550 | 0.392 | 0.310 |
+| **0005, near moving objects** | | | | | | |
+| `n_c` = 1 (1) | 0.712 | 0.677 | 0.596 | 0.492 | 0.337 | 0.272 |
+| `n_c` = 3 | 0.715 | 0.682 | 0.600 | 0.494 | 0.338 | 0.277 |
+| `n_c` = 5 | 0.718 | 0.687 | 0.604 | 0.501 | 0.342 | 0.281 |
+| `n_c` = 10 | 0.720 | 0.689 | 0.606 | 0.498 | 0.339 | 0.281 |
+| `n_c` = 20 (1) | 0.720 | 0.691 | 0.612 | 0.521 | 0.367 | 0.302 |
+| **0017, whole scene** | | | | | | |
+| HM (1) | 0.681 | 0.660 | 0.606 | 0.583 | 0.571 | 0.566 |
+| `n_c` = 1 (1) | 0.741 | 0.737 | 0.718 | 0.689 | 0.631 | 0.591 |
+| `n_c` = 3 | 0.743 | 0.741 | 0.725 | 0.699 | 0.642 | 0.604 |
+| `n_c` = 5 | 0.742 | 0.741 | 0.725 | 0.698 | 0.640 | 0.601 |
+| `n_c` = 10 | 0.740 | 0.738 | 0.720 | 0.694 | 0.636 | 0.597 |
+| `n_c` = 20 (1) | 0.737 | 0.734 | 0.717 | 0.690 | 0.633 | 0.594 |
+| **0005, whole scene** | | | | | | |
+| HM (1) | 0.762 | 0.752 | 0.723 | 0.700 | 0.654 | 0.621 |
+| `n_c` = 1 (1) | 0.807 | 0.800 | 0.773 | 0.741 | 0.688 | 0.652 |
+| `n_c` = 3 | 0.809 | 0.803 | 0.777 | 0.745 | 0.696 | 0.659 |
+| `n_c` = 5 | 0.812 | 0.805 | 0.779 | 0.748 | 0.699 | 0.662 |
+| `n_c` = 10 | 0.813 | 0.806 | 0.780 | 0.750 | 0.700 | 0.665 |
+| `n_c` = 20 (1) | 0.813 | 0.806 | 0.780 | 0.750 | 0.698 | 0.664 |
+
+The one-seed rows should be compared with `n_c` = 3 of the same seed. At `t* = 10` that
+is 0.298 (0017) and 0.277 (0005) near moving objects, and 0.598 and 0.656 over the whole
+scene.
+
+- No value is best everywhere. From 3 to 10 the means over the whole scene differ by at
+  most 0.007. The sign is opposite on the two drives and the same for all three seeds at
+  `t* = 10`: a larger `n_c` is slightly worse in 0017 and slightly better in 0005.
+- Near moving objects in 0017, 5 and 10 are lower than 3 from `t* = 5` on, mostly
+  because of one seed (up to 0.062 lower at `t* = 8`).
+- A larger `n_c` raises the precision and lowers the recall, as expected when occupied
+  clusters are removed. Over the whole of 0017 at `t* = 0` (seed 0), going from 3 to 20
+  changes the precision from 0.594 to 0.608 and the recall from 0.992 to 0.933.
+- With the literal settings (one seed, 3 against 10) DHM stays far below HM from
+  `t* = 1` on: at `t* = 10` over the whole scene 0.094 against 0.120 in 0017 and 0.054
+  against 0.058 in 0005.
+
+To separate the two effects, a one-off script that is not in the repository kept objects
+below 10 clusters in the map but gave them no motion (three seeds, `t* = 10`):
+
+| | `n_c` = 3 | `n_c` = 10 | 3, but no motion below 10 |
+|---|---|---|---|
+| 0017, near moving objects | 0.299 | 0.281 | 0.292 |
+| 0005, near moving objects | 0.277 | 0.281 | 0.267 |
+| 0017, whole scene | 0.604 | 0.597 | 0.610 |
+| 0005, whole scene | 0.659 | 0.665 | 0.663 |
+
+Without motion of small objects, the whole scene is slightly better on both drives and
+the area near moving objects slightly worse, for every seed. Small objects are thus a
+mixture of static structure with a wrong motion and parts of moving objects.
+
+The default stays 3. Neither data set gives a reason to change it, and the two drives are
+not independent test data. `n_c` does not explain the gap to the paper: with the options
+no value gets above 0.310 near moving objects at `t* = 10`, against 0.649 and 0.625.
+
 ## Where the time of an update goes
 
 `scripts/benchmark_update.py`, one process with nothing else running, on an AMD Ryzen 9
