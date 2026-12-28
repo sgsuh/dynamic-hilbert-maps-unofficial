@@ -1,0 +1,18 @@
+# Preprocessing of KITTI raw scans. Only max_range comes from the paper; every other
+# value is an ARBITRARY CHOICE (docs/deviations.md).
+
+seed: 0
+min_range: 2.5            # meters; drops returns from the recording vehicle
+max_range: 40.0           # meters
+
+ground:
+  inlier_distance: 0.15   # meters
+  clearance: 0.3          # meters above the plane that still count as ground
+  max_tilt_deg: 10.0
+  hypotheses: 200
+  sample_size: 5000
+
+free_rays: 5000           # rays drawn per frame to sample free space
+free_space:
+  spacing: 1.0            # meters
+  margin: 0.3             # meters

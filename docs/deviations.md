@@ -21,6 +21,22 @@ stopping 0.1 m before the measured return. Rays without a return are sampled up
 to the maximum range. The paper does not describe its sampling, so this scheme
 and both distances are also arbitrary choices.
 
+## KITTI data
+
+The paper compensates ego-motion with GPS/IMU data and shows a sensor range of
+40 m. It names neither the sequences nor any other preprocessing. Parameters are in
+`configs/kitti.yaml`; all except the range are **arbitrary choices**. The loader
+has not been run on real data yet.
+
+| Topic | Here |
+|---|---|
+| World frame | The LiDAR frame of the first scan |
+| Motion during a sweep | Not corrected |
+| Ground | Removed, which the paper does not mention: a plane is fitted by RANSAC, and returns less than 0.3 m above it are dropped. They would otherwise link nearby objects. One plane per scan does not fit uneven ground. |
+| Recording vehicle | Returns closer than 2.5 m are dropped |
+| Free space | Sampled every 1 m along 5000 random rays per scan, including rays that end on the ground or beyond 40 m |
+| Directions without a return | Not in the files, so no free space is sampled there |
+
 ## Static map
 
 Parameters are in `configs/static_map.yaml`. Only `r_c` comes from the paper;
@@ -148,11 +164,3 @@ They never change the accumulated map:
 Every object has a motion model, including walls, as in the paper. Changes in the
 visible part of a wall can look like motion, which displaces the wall in
 predictions ([results](results.md)). No alternative is implemented yet.
-
-## Open: not specified by the paper
-
-These will be exposed as configuration parameters. Any default will be an
-arbitrary choice and labelled as such.
-
-- Time step `dt` for real data
-- How free-space points are sampled along each ray (for real data as well)

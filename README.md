@@ -57,6 +57,28 @@ docker compose run --rm dev python scripts/evaluate_uncertainty.py --link-ratio 
 docker compose run --rm dev python scripts/evaluate_prediction.py
 ```
 
+### KITTI data
+
+The loader reads "synced+rectified" drives of the
+[KITTI raw dataset](https://www.cvlibs.net/datasets/kitti/raw_data.php). It has
+only been tested on generated files so far. The dataset is not part of this
+repository and is **not covered by its MIT license**: it is published under
+CC BY-NC-SA 3.0 and may not be used commercially.
+
+1. Log in on the KITTI website and download the synced+rectified data and the
+   tracklets of a drive, and the calibration files of its date.
+2. Put the archives in `data/kitti/` without unpacking them.
+3. Extract the LiDAR, GPS/IMU, calibration, and label files (no images):
+
+```bash
+docker compose run --rm dev python scripts/prepare_kitti.py
+```
+
+If you use the data, cite A. Geiger, P. Lenz, C. Stiller, and R. Urtasun, "Vision
+meets Robotics: The KITTI Dataset," IJRR 2013.
+
+### Container user
+
 The container runs as UID/GID 1000. If yours differ, set `DHM_UID` and `DHM_GID`
 in a `.env` file. Put datasets in `data/` and results in `outputs/`; git ignores
 both.
