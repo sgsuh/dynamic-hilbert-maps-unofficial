@@ -1,0 +1,891 @@
+# Results
+
+## Static map on synthetic data
+
+Command: `python scripts/evaluate_static.py` (100 trials per row). Each trial
+uses a random frame and noise seed, trains on 80% of the beams, and tests on the
+returns and free samples of the other 20%.
+
+| `r_c` (m) | Clusters | AUC | NLL | Accuracy | F-measure | Update time (ms) |
+|---|---|---|---|---|---|---|
+| 0.05 | 10020 | 0.991 | 0.378 | 0.995 | 0.892 | 351 |
+| 0.1 | 9494 | 0.990 | 0.324 | 0.996 | 0.896 | 337 |
+| 0.25 | 7257 | 0.993 | 0.238 | 0.996 | 0.913 | 294 |
+| 0.5 | 3910 | 0.998 | 0.087 | 0.997 | 0.935 | 226 |
+| 1 | 1404 | 0.999 | 0.026 | 0.998 | 0.940 | 167 |
+| 2 | 425 | 0.999 | 0.016 | 0.997 | 0.922 | 128 |
+| 5 | 90 | 0.996 | 0.023 | 0.993 | 0.800 | 106 |
+| 10 | 31 | 0.973 | 0.046 | 0.985 | 0.458 | 104 |
+
+The values are **not comparable** with Table II of the paper, which uses real
+scans and does not describe its test points. Update time covers clustering,
+features, and training in single-threaded Python, measured with 8 trials
+running in parallel.
+
+Comparison of trends:
+
+- **Same:** the number of clusters and the update time fall as `r_c` grows, and
+  quality drops clearly at 5 m and above.
+- **Different:** the paper finds the best NLL and F-measure at `r_c = 0.25`.
+  Here the best F-measure is at 1 m and the best NLL at 2 m. Likely reasons are
+  the simple scene of straight edges, and free samples 0.5 m apart, which leave
+  small gaps of unknown space between hinges when `r_c` is small.
+- **Different:** there are far more clusters at small `r_c` (7257 against 645 at
+  0.25 m), which suggests that the paper used much sparser free-space points.
+
+## Motion between two frames on synthetic data
+
+Command: `python scripts/evaluate_motion.py`, with and without
+`--initialization identity` (10 noise seeds, all 43 frame pairs, `r_c = 0.25` m).
+Both vehicles move 0.450 m per frame. Errors are distances between the estimated
+and true displacement of matched vehicle segments, weighted by cluster count.
+
+| Link distance | Segments per vehicle | Vehicle clusters dropped | Mean / median error, centroid start (m) | Mean / median error, identity start (m) |
+|---|---|---|---|---|
+| `r_c` (paper) | 3.26 | 20.0% | 0.520 / 0.436 | 0.458 / 0.445 |
+| `1.5 r_c` | 1.20 | 5.5% | 0.375 / 0.167 | 0.353 / 0.372 |
+| `2 r_c` | 0.96 | 4.7% | 0.089 / 0.033 | 0.180 / 0.063 |
+| `3 r_c` | 0.96 | 4.5% | 0.129 / 0.034 | 0.219 / 0.069 |
+
+- At the paper's link distance, the error is about as large as the motion itself.
+- No vehicle segment contained clusters of another object, and at least 98.9% of
+  matched vehicle segments were matched to the same vehicle.
+- Values below one segment per vehicle come from frames in which a vehicle is
+  almost hidden and has fewer than `min_clusters` clusters.
+
+## Motion prediction and weight decay on synthetic data
+
+Command: `python scripts/evaluate_uncertainty.py --link-ratio 2`. Vehicles are
+tracked over five frames and then predicted for `t*` steps without new data (540
+tracks, 10 noise seeds). **The link distance is `2 r_c`, not the paper's `r_c`**,
+which fragments the vehicles. Other settings are the defaults: `Q = R = 0.25 I`
+and `dt = 0.1` s. Values are medians. "Weight left" is the fraction of the
+initial weight after all steps since the first frame, without retraining.
+
+| `t*` | Displacement error (m), velocity / position | Location std (m), velocity / position | `rho` of the step, velocity / position | Weight left, velocity / position |
+|---|---|---|---|---|
+| 0 | 0.251 / 0.251 | 1.00 / 0.40 | 2.0e-04 / 7.2e-03 | 1.8e-13 / 4.5e-09 |
+| 1 | 0.365 / 0.692 | 1.12 / 0.65 | 1.3e-04 / 1.1e-03 | 2.4e-17 / 5.0e-12 |
+| 3 | 0.516 / 1.574 | 1.34 / 1.01 | 6.6e-05 / 2.0e-04 | 1.4e-25 / 4.0e-19 |
+| 5 | 0.645 / 2.455 | 1.54 / 1.33 | 3.7e-05 / 6.7e-05 | 2.7e-34 / 3.0e-27 |
+| 8 | 0.847 / 3.777 | 1.86 / 1.79 | 1.8e-05 / 2.1e-05 | 3.1e-48 / 8.4e-41 |
+| 10 | 1.000 / 4.656 | 2.10 / 2.10 | 1.1e-05 / 1.1e-05 | 4.9e-58 / 1.4e-50 |
+
+- **Prediction:** the paper's velocity observation predicts far better than
+  position observation. After 10 steps, in which a vehicle moves 4.5 m, the
+  errors are 1.0 m and 4.7 m. With `dt = 1` (time counted in frames,
+  `--time-step 1`) they are 1.0 m and 1.9 m.
+- **Decay:** weights vanish with either observation model. This also holds for
+  `dt = 1`. With `Q = R = 0.001 I`, 27% is left at `t* = 0`, but only 4.5e-6 at
+  `t* = 10` (velocity observation, `dt = 0.1` s).
+- The error at `t* = 0` is the drift accumulated over four ICP alignments.
+
+## Future occupancy on synthetic data
+
+Command: `python scripts/evaluate_prediction.py` plus the options below. As in
+Table I of the paper, five frames are incorporated into an empty map, which is
+then queried `t*` steps ahead without new data. HM is a static map of the fifth
+frame. There are 40 runs (8 starting frames, 5 noise seeds).
+
+**Evaluation area:** the paper annotated areas with dynamic motion by hand. Here
+they are the bounding boxes of the true vehicle paths from `t* = 0` to 10, plus
+1 m. Unknown space counts as free, and counts are pooled over all runs.
+
+| F-measure at `t*` = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| HM | 0.941 | 0.811 | 0.609 | 0.419 | 0.115 | 0.011 |
+| DHM, literal (link `r_c`, `Q = R = r_c I`, paper decay) | 0.920 | 0.314 | 0.201 | 0.314 | 0.056 | 0.000 |
+| DHM, link `2 r_c` | 0.915 | 0.357 | 0.234 | 0.371 | 0.066 | 0.000 |
+| + `--weight-decay incremental` | 0.915 | 0.794 | 0.490 | 0.288 | 0.036 | 0.000 |
+| + `--noise 0.001`, paper decay | 0.954 | 0.841 | 0.379 | 0.271 | 0.072 | 0.000 |
+| + `--noise 0.001 --weight-decay incremental` | 0.955 | 0.883 | 0.693 | 0.486 | 0.118 | 0.013 |
+| + the same and `--density-check same_class` | 0.955 | 0.887 | 0.700 | 0.473 | 0.087 | 0.012 |
+| Paper, dataset 1: HM | 0.824 | 0.707 | 0.581 | 0.418 | 0.345 | 0.139 |
+| Paper, dataset 1: DHM | 0.844 | 0.826 | 0.803 | 0.756 | 0.710 | 0.663 |
+
+The four rows starting with "+" also use the link distance `2 r_c`. The paper's
+rows come from real data and are only listed to compare trends.
+
+- **The paper's main result is not reproduced.** Followed literally, DHM predicts
+  worse than the static map from `t* = 1` on.
+- Small noise and incremental decay together, neither of which is in the paper,
+  make DHM better than HM up to `t* = 5`, but predictions still fail at 8 and 10.
+
+### Why long predictions still fail
+
+A separate check on five starting frames (small noise, incremental decay,
+`same_class`) replaced parts of the map at prediction time:
+
+| F-measure / recall at `t*` = | 1 | 5 | 10 |
+|---|---|---|---|
+| Unchanged | 0.894 / 0.94 | 0.502 / 0.45 | 0.000 / 0.00 |
+| True object velocities | 0.914 / 0.95 | 0.581 / 0.46 | 0.022 / 0.01 |
+| Free-space hinges removed | 0.570 / 1.00 | 0.489 / 0.90 | 0.365 / 0.74 |
+| Both | 0.577 / 1.00 | 0.514 / 0.90 | 0.445 / 0.78 |
+
+Motion errors are therefore not the main cause. Free-space hinges have no motion
+model, as in the paper. When a vehicle is predicted to enter space that was
+observed as free, their negative weights cancel its positive ones. Removing them
+restores recall but lowers precision, because nothing marks free space anymore.
+
+### Weakening free space in predictions
+
+Command: `python scripts/evaluate_prediction.py --link-ratio 2 --noise 0.001
+--weight-decay incremental --half-lives 8`. **None of these options are in the
+paper.** *Fade* halves free-space weights every 8 predicted steps; *yield* weakens
+them where an object is predicted to arrive. The half-life was chosen among 1, 2,
+4, and 8 with other noise seeds of the same scene, so it may be specific to it.
+
+| F-measure at `t*` =, dynamic areas | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| HM | 0.941 | 0.811 | 0.609 | 0.419 | 0.115 | 0.011 |
+| DHM (small noise, incremental decay) | 0.955 | 0.883 | 0.693 | 0.486 | 0.118 | 0.013 |
+| + fade | 0.955 | 0.886 | 0.742 | 0.609 | 0.335 | 0.200 |
+| + yield | 0.955 | 0.894 | 0.768 | 0.670 | 0.459 | 0.330 |
+| + fade and yield | 0.955 | 0.891 | 0.767 | 0.688 | 0.529 | 0.445 |
+
+- Fade and yield together raise recall at `t* = 10` from 0.009 to 0.494, and
+  precision from 0.019 to 0.405.
+- They only help together with the other two options. At `t* = 10` the F-measure
+  is 0.000 with the paper's decay, for either noise level, and 0.133 with
+  incremental decay and the paper's noise.
+
+Scored on **all test points of the scene** (`--whole-scene`):
+
+| F-measure at `t*` =, whole scene | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| HM | 0.948 | 0.917 | 0.854 | 0.794 | 0.700 | 0.656 |
+| DHM (small noise, incremental decay) | 0.966 | 0.932 | 0.850 | 0.771 | 0.658 | 0.593 |
+| + fade and yield | 0.966 | 0.925 | 0.849 | 0.791 | 0.708 | 0.666 |
+
+Here DHM is only about as good as HM from `t* = 3` on, which means that it
+predicts static structure worse. A likely cause was seen in single runs: the
+visible part of a wall changes as a vehicle's shadow moves along it, ICP takes
+this for motion, and walls were given speeds of 3 to 4.5 m/s.
+
+### Update time
+
+One update took 533 ms with the literal settings and 476 ms with link distance
+`2 r_c`, small noise, and incremental decay (3 runs each, single-threaded Python,
+first frame excluded). The paper reports about 70 ms in 2D with C++ on a laptop.
+
+## KITTI loader check
+
+Drives 0017 and 0005 of 2011_09_26, preprocessed with `configs/kitti.yaml`. This
+checks the input data only; no map was built. `scripts/plot_kitti.py` shows the
+same from above.
+
+| | 0017 | 0005 |
+|---|---|---|
+| Scans | 114 | 154 |
+| Largest distance of the sensor from its start | 0.08 m | 62.1 m |
+| Ground height below the sensor, range over scans | 1.73 m | 1.71 to 1.79 m |
+| Occupied points per scan, median | 24,034 | 47,490 |
+| Median nearest-neighbor distance, scans 10 apart, compensated | 0.035 m | 0.164 m |
+| Same without ego-motion compensation | 0.033 m | 1.103 m |
+| Labels / labels that moved | 4 / 4 | 15 / 5 |
+| Scans with a moving label | 59 (0 to 58) | 154 |
+
+- 0017 has a static sensor and 0005 a moving one.
+- Labels cover the front of the vehicle only. In 0017 all box centers lie within
+  45 degrees of the forward direction, while other vehicles visibly move behind the
+  sensor. Those are unlabelled and cannot be scored.
+- Net speed separates moving from parked objects: every parked one is at or below
+  0.22 m/s (pose and labelling error), every moving one at or above 1.05 m/s.
+- A single plane does not follow slopes. The rising terrain on the left of 0017
+  stays in the data as occupied.
+
+## KITTI predictions
+
+`scripts/evaluate_kitti.py`, comparable in purpose to Table III. Five scans are
+incorporated, then the map is queried `t*` scans (0.1 s each) ahead. HM is trained
+on the fifth scan only. Runs start every 4 scans in 0017 (12 runs) and every 8 in
+0005 (18 runs), with one random seed. Only rays kept out of training are scored,
+and only near labelled objects that moved ([details](deviations.md#kitti-data)).
+
+"With options" stands for `--link-ratio 2 --noise 0.001 --weight-decay incremental
+--density-check same_class`, none of which is in the paper. They were chosen on the
+synthetic scene and not tuned on KITTI. Their individual effects were not measured
+here.
+
+| F-measure at t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **0017, static sensor** | | | | | | |
+| HM | 0.715 | 0.478 | 0.079 | 0.000 | 0.000 | 0.000 |
+| DHM, literal | 0.440 | 0.048 | 0.006 | 0.000 | 0.000 | 0.000 |
+| DHM, with options | 0.764 | 0.684 | 0.599 | 0.468 | 0.324 | 0.213 |
+| + `free_half_life` 8 | 0.764 | 0.678 | 0.591 | 0.465 | 0.332 | 0.256 |
+| + `free_yields` | 0.764 | 0.674 | 0.595 | 0.473 | 0.344 | 0.248 |
+| + both | 0.764 | 0.670 | 0.586 | 0.457 | 0.335 | 0.258 |
+| Paper, DHM | 0.858 | | | | | 0.649 |
+| **0005, moving sensor** | | | | | | |
+| HM | 0.658 | 0.445 | 0.180 | 0.128 | 0.081 | 0.071 |
+| DHM, literal | 0.344 | 0.338 | 0.181 | 0.021 | 0.007 | 0.008 |
+| DHM, with options | 0.710 | 0.668 | 0.564 | 0.440 | 0.294 | 0.233 |
+| + `free_half_life` 8 | 0.710 | 0.661 | 0.556 | 0.431 | 0.286 | 0.219 |
+| + `free_yields` | 0.710 | 0.660 | 0.560 | 0.434 | 0.291 | 0.224 |
+| + both | 0.710 | 0.654 | 0.545 | 0.420 | 0.277 | 0.215 |
+| Paper, DHM | 0.837 | | | | | 0.625 |
+
+- **The results of the paper are not reproduced.** Its sequences and scoring areas
+  are unknown, so the numbers are not directly comparable, but the literal settings
+  fall below HM at almost every step, and even with the options the F-measure drops
+  much faster than in the paper.
+- With the options, DHM is better than HM at every `t*` on both drives.
+- The free-space options, which help a lot in the synthetic scene, make little
+  difference here.
+- At `t* = 0` recall is about 0.99 and precision 0.55 to 0.62 (with options): free
+  points near surfaces are often predicted as occupied.
+- An update takes 7 s for the first scan and up to 31 s for the fifth with the
+  options (41 s literal), measured with several runs in parallel. The paper reports
+  about 0.12 s.
+
+### Velocity errors
+
+Velocity after five scans compared with the labels, both with `--noise 0.001`, for
+the largest segment of each object (median / mean error in m/s):
+
+| | Label speed | Link 2 r_c | Link r_c (paper) |
+|---|---|---|---|
+| 0017, cars (14 cases) | 10.8 | 0.46 / 2.04 | 1.83 / 3.96 |
+| 0005, van (18) | 6.0 | 0.54 / 1.67 | 4.49 / 4.78 |
+| 0005, cyclist (18) | 4.8 | 0.13 / 0.16 | 0.26 / 0.63 |
+
+With a link distance of `r_c`, cars split into about 7 segments and the van into 6;
+with `2 r_c` into about 2.
+
+As a diagnosis only, the velocities of the moving objects were replaced by those of
+the labels before predicting ("with options", same trained maps). This is not a
+result of the method, since it uses the labels:
+
+| F-measure at t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| 0017, label velocities | 0.764 | 0.730 | 0.727 | 0.666 | 0.578 | 0.485 |
+| 0005, label velocities | 0.710 | 0.681 | 0.602 | 0.498 | 0.365 | 0.295 |
+
+Wrong velocities therefore explain about half of the loss from `t* = 0` to 10 in
+0017, but only a small part in 0005. The rest is unexplained. This diagnosis and the
+velocity comparison were one-off scripts that are not in the repository.
+
+### Causes of the decline
+
+One-off analyses on the same drives, not in the repository. All use the settings
+"with options" unless stated otherwise.
+
+**Inconsistent segmentation.** Objects are matched by their closest clusters, so when
+a car splits differently in two scans, its body can be matched to a small fragment.
+In 0017 the largest segment of a car has a mean velocity error of 0.54 m/s per scan
+pair if the matched segments have similar sizes (37 pairs), and 6.98 m/s if the
+sizes differ by more than a factor of 1.5 (4 pairs). A larger link distance reduces
+this, but merges people and cyclists with nearby structure:
+
+| Mean velocity error (m/s) | 2 r_c | 3 r_c | 4 r_c |
+|---|---|---|---|
+| 0017, cars (41 pairs) | 1.17 | 1.01 | 0.63 |
+| 0005, van (48) | 0.68 | 0.42 | 0.44 |
+| 0005, cyclist (51) | 0.31 | 0.31 | 2.19 |
+
+| F-measure at t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| 0017, 2 r_c | 0.764 | 0.684 | 0.599 | 0.468 | 0.324 | 0.213 |
+| 0017, 3 r_c | 0.786 | 0.743 | 0.707 | 0.582 | 0.426 | 0.321 |
+| 0017, 4 r_c | 0.794 | 0.764 | 0.737 | 0.624 | 0.478 | 0.375 |
+| 0005, 2 r_c | 0.710 | 0.668 | 0.564 | 0.440 | 0.294 | 0.233 |
+| 0005, 3 r_c | 0.711 | 0.675 | 0.571 | 0.446 | 0.300 | 0.262 |
+| 0005, 4 r_c | 0.709 | 0.658 | 0.553 | 0.409 | 0.276 | 0.250 |
+
+These rows compare settings on the evaluation data itself. Picking the best one would
+be tuning on the test data, so it should not be reported as an independent result.
+
+**Spurious motion of static structure.** In nine maps of 0005, 62 % of the objects
+outside the moving labels have an estimated speed above 0.5 m/s. Some may be real but
+unlabelled movers. Stopping all of them, in addition to using label velocities for
+the labelled ones, shows the effect (a diagnosis that uses labels, not a result):
+
+| F-measure at t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| 0017, label velocities | 0.764 | 0.730 | 0.727 | 0.666 | 0.578 | 0.485 |
+| 0017, and all others stopped | 0.764 | 0.723 | 0.718 | 0.647 | 0.559 | 0.471 |
+| 0005, label velocities | 0.710 | 0.681 | 0.602 | 0.498 | 0.365 | 0.295 |
+| 0005, and all others stopped | 0.710 | 0.684 | 0.630 | 0.556 | 0.422 | 0.354 |
+
+**Constant velocity.** Extrapolating the labels themselves at constant velocity misses
+the true position after 10 scans by a median of 0.19 m for the cars in 0017, but
+0.42 m for the van and 0.51 m for the cyclist in 0005, which turn or change speed.
+Hinges are only about 0.1 m wide, so this probably matters, but its effect on the
+F-measure was not isolated.
+
+Even with both corrections the F-measure in 0005 halves by `t* = 10`. The rest of the
+decline is unexplained; surfaces that become visible later are one possible reason.
+
+## Options for segmentation and static structure
+
+Synthetic scene, 3 noise seeds that were not used to choose the options (10 to 12).
+KITTI results follow [below](#the-same-options-on-kitti). The options are described in
+[deviations.md](deviations.md#options-for-segmentation-and-static-structure).
+
+Velocity errors after five frames, median / mean in m/s, from
+`scripts/evaluate_tracking.py --noise 0.001 --density-check same_class`:
+
+| | Moving, link r_c | Static, link r_c | Moving, link 2 r_c | Static, link 2 r_c |
+|---|---|---|---|---|
+| Neither | 3.16 / 3.73 | 2.12 / 2.89 | 0.29 / 0.91 | 0.98 / 2.40 |
+| `grouped` | 2.45 / 2.61 | 1.14 / 1.44 | 0.29 / 0.92 | 0.55 / 1.12 |
+| `grouped`, `moving_share` 0.05 | 2.31 / 2.51 | 0.00 / 0.06 | 0.29 / 0.92 | 0.00 / 0.03 |
+
+Slow objects need the history. Same measure at a link distance of 2 r_c for vehicles
+slowed down with `--speed`, seeds 0 to 2, `closest` matching:
+
+| Moving objects | 1 m/s | 2 m/s | 4.5 m/s |
+|---|---|---|---|
+| Without `moving_share` | 0.14 / 0.19 | 0.19 / 0.34 | 0.32 / 1.01 |
+| 0.05, one earlier frame | 1.00 / 1.00 | 1.94 / 1.61 | 0.32 / 1.04 |
+| 0.05, four earlier frames | 0.17 / 0.21 | 0.22 / 0.34 | 0.32 / 1.01 |
+
+With a single earlier frame, slow objects are wrongly held at rest.
+
+F-measure over the whole scene, `--link-ratio 2 --noise 0.001 --weight-decay
+incremental --density-check same_class --whole-scene`:
+
+| t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| HM | 0.953 | 0.915 | 0.855 | 0.795 | 0.705 | 0.659 |
+| DHM | 0.970 | 0.936 | 0.846 | 0.768 | 0.646 | 0.581 |
+| DHM, `grouped` | 0.971 | 0.946 | 0.877 | 0.805 | 0.690 | 0.622 |
+| DHM, `moving_share` 0.05 | 0.973 | 0.950 | 0.891 | 0.834 | 0.754 | 0.723 |
+| DHM, both | 0.973 | 0.950 | 0.891 | 0.834 | 0.755 | 0.724 |
+| DHM, both, `free_yields`, `free_half_life` 8 | 0.973 | 0.947 | 0.898 | 0.857 | 0.807 | 0.788 |
+
+- With `moving_share`, DHM is better than HM at every `t*` over the whole scene, also
+  without weakening free space.
+- Near the moving vehicles, neither option changes the F-measure by more than 0.002.
+- `grouped` helps moving objects only at a link distance of r_c, where they
+  split often. At 2 r_c the vehicles of this scene are rarely split, so the case
+  that motivated it, cars at 2 r_c in KITTI, is not tested here.
+
+### The same options on KITTI
+
+Same protocol as [KITTI predictions](#kitti-predictions), with the values above kept
+fixed (`moving_share` 0.05, 4 earlier frames, link distance 2 r_c). "DHM" is "with
+options" there. The two drives are **not independent test data**: the options were
+designed after analysing the errors on them. One random seed.
+
+F-measure near moving objects:
+
+| t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **0017, static sensor** | | | | | | |
+| HM | 0.715 | 0.478 | 0.079 | 0.000 | 0.000 | 0.000 |
+| DHM | 0.764 | 0.684 | 0.599 | 0.468 | 0.324 | 0.213 |
+| DHM, `grouped` | 0.787 | 0.740 | 0.684 | 0.565 | 0.398 | 0.298 |
+| DHM, `moving_share` | 0.766 | 0.682 | 0.596 | 0.467 | 0.324 | 0.217 |
+| DHM, both | 0.787 | 0.740 | 0.683 | 0.565 | 0.395 | 0.291 |
+| Paper, DHM | 0.858 | | | | | 0.649 |
+| **0005, moving sensor** | | | | | | |
+| HM | 0.658 | 0.445 | 0.180 | 0.128 | 0.081 | 0.071 |
+| DHM | 0.710 | 0.668 | 0.564 | 0.440 | 0.294 | 0.233 |
+| DHM, `grouped` | 0.713 | 0.681 | 0.601 | 0.499 | 0.347 | 0.277 |
+| DHM, `moving_share` | 0.711 | 0.665 | 0.567 | 0.465 | 0.314 | 0.257 |
+| DHM, both | 0.709 | 0.674 | 0.585 | 0.481 | 0.330 | 0.272 |
+| Paper, DHM | 0.837 | | | | | 0.625 |
+
+F-measure over the whole scene (`--whole-scene`):
+
+| t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **0017, static sensor** | | | | | | |
+| HM | 0.681 | 0.660 | 0.606 | 0.583 | 0.571 | 0.566 |
+| DHM | 0.704 | 0.680 | 0.647 | 0.611 | 0.550 | 0.513 |
+| DHM, `grouped` | 0.743 | 0.741 | 0.724 | 0.696 | 0.638 | 0.598 |
+| DHM, `moving_share` | 0.749 | 0.743 | 0.728 | 0.707 | 0.659 | 0.627 |
+| DHM, both | 0.751 | 0.751 | 0.741 | 0.722 | 0.673 | 0.640 |
+| **0005, moving sensor** | | | | | | |
+| HM | 0.762 | 0.752 | 0.723 | 0.700 | 0.654 | 0.621 |
+| DHM | 0.794 | 0.752 | 0.698 | 0.660 | 0.611 | 0.576 |
+| DHM, `grouped` | 0.809 | 0.802 | 0.776 | 0.743 | 0.692 | 0.656 |
+| DHM, `moving_share` | 0.806 | 0.799 | 0.771 | 0.732 | 0.674 | 0.640 |
+| DHM, both | 0.807 | 0.801 | 0.775 | 0.739 | 0.681 | 0.647 |
+
+Velocity after five scans, from a one-off script that is not in the repository.
+Errors are for the largest segment of each labelled mover (median / mean, m/s).
+"Others" are the segments of the last scan outside the moving labels:
+
+| | None | `grouped` | `moving_share` | Both |
+|---|---|---|---|---|
+| 0017, cars (14 cases) | 0.63 / 2.27 | 0.48 / 0.73 | 0.63 / 2.27 | 0.48 / 0.73 |
+| 0005, van (18) | 0.44 / 1.52 | 0.35 / 0.69 | 0.44 / 1.85 | 0.35 / 1.10 |
+| 0005, cyclist (18) | 0.17 / 0.21 | 0.17 / 0.21 | 0.17 / 0.21 | 0.17 / 0.21 |
+| 0017, others above 0.5 m/s | 39 % | 35 % | 7.5 % | 8.1 % |
+| 0005, others above 0.5 m/s | 44 % | 46 % | 16 % | 16 % |
+
+- `grouped` improves the F-measure at every `t*`, on both drives and in both areas.
+  It removes most of the large velocity errors of cars and the van.
+- `moving_share` stops most of the spurious motion, and helps over the whole scene
+  when used alone. On top of `grouped` it helps in 0017 (whole scene) but lowers every
+  score in 0005, where it increases the velocity error of the van
+  ([cause](#why-the-stationary-test-holds-the-van)).
+- With `grouped`, DHM is better than HM at every `t*` over the whole scene on both
+  drives. Without either option it falls below HM at long horizons.
+- The results of the paper are still not reproduced: at `t* = 10` the F-measure is
+  less than half of the reported one.
+
+### Why the stationary test holds the van
+
+One-off analysis on 0005 and 0017, not in the repository, with both options on.
+
+The test wrongly held the van at rest in 5 of 72 scan pairs, all beyond 22 m. Each
+time the van moved about 0.75 m, and at most 8 % of its clusters lay where something
+was occupied one scan earlier. But no more than 3.7 % lay in space **observed as
+free**, below the threshold of 5 %. Every wrong hold enters the Kalman filter as a
+measured velocity of zero.
+
+Free space is sampled along 5000 rays per scan, so its points thin out with range,
+while the test looks for one within `r_c` = 0.25 m:
+
+| Range of the van | Median distance to the closest free cluster | Wrong holds |
+|---|---|---|
+| below 22 m | 0.46 m | 0 of 36 |
+| 22 to 30 m | 0.75 m | 2 of 11 |
+| 30 to 45 m | 1.11 m | 3 of 25 |
+
+Sampling more free points for the test only, with everything else unchanged, confirms
+the cause. "Others" are the segments outside the moving labels above 0.5 m/s:
+
+| Free points for the test | Van, wrong holds | Van, velocity error | Others, 0005 | Others, 0017 |
+|---|---|---|---|---|
+| 5000 rays, every 1 m (as used) | 5 | 0.35 / 1.10 | 16 % | 8 % |
+| 5000 rays, every 0.25 m | 3 | 0.35 / 1.01 | 26 % | 14 % |
+| 20000 rays, every 1 m | 0 | 0.35 / 0.69 | 29 % | 17 % |
+| All rays, every 1 m | 0 | 0.35 / 0.69 | 37 % | 25 % |
+| No test | 0 | 0.35 / 0.69 | 46 % | 35 % |
+
+- With enough rays the van loses nothing compared with `grouped` alone.
+- Denser free space also gives static structure more false evidence of motion, so the
+  test stops less of it. The threshold is a share of all clusters, whether their place
+  was observed or not, so its meaning depends on the density of the free points.
+- The test treats missing evidence as rest. That is the underlying defect: these five
+  cases had evidence for neither rest nor motion.
+- The F-measure was not recomputed with denser free space. [Later results](#confirmed-rest-on-kitti)
+  show that the wrong holds explain the decrease near moving objects in 0005, but not
+  the one over the whole scene.
+
+### Holding only confirmed objects at rest
+
+`resting_share` ([description](deviations.md#options-for-segmentation-and-static-structure))
+addresses this defect. It was developed on `configs/synthetic_2d_far.yaml`, a scene with
+vehicles up to 43 m away, where free space is sampled along 72 of 1441 beams to imitate
+the sparse free space of KITTI. The results below use 5 seeds that were not used to
+choose the options (20 to 24) and a link distance of 2 r_c. KITTI was not used to
+choose them; its results follow [below](#confirmed-rest-on-kitti).
+
+Mean velocity error after five frames in m/s, from `scripts/evaluate_tracking.py`:
+
+| Distant scene | None | `grouped` | + `moving_share` 0.05 | + `resting_share` 0.8 |
+|---|---|---|---|---|
+| Leaving vehicle, 7.5 m/s | 1.40 | 0.39 | 1.05 | 0.39 |
+| Crossing vehicle, 7.5 m/s | 1.78 | 1.83 | 2.84 | 1.93 |
+| Near vehicle, 4.5 m/s | 0.47 | 0.19 | 0.34 | 0.19 |
+| Slow object, 1.5 m/s | 0.22 | 0.22 | 0.86 | 0.23 |
+| Static objects | 1.89 | 1.88 | 0.00 | 0.08 |
+
+In the original scene `resting_share` leaves the errors of the vehicles unchanged and
+raises that of static objects from 0.02 to 0.08 (1.11 with `grouped` alone).
+
+F-measure, `--link-ratio 2 --noise 0.001 --weight-decay incremental --density-check
+same_class`:
+
+| t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **Distant scene, near moving objects** | | | | | | |
+| HM | 0.771 | 0.447 | 0.321 | 0.215 | 0.117 | 0.055 |
+| DHM | 0.800 | 0.771 | 0.712 | 0.666 | 0.599 | 0.549 |
+| DHM, `grouped` | 0.802 | 0.777 | 0.721 | 0.676 | 0.609 | 0.555 |
+| + `moving_share` | 0.769 | 0.733 | 0.645 | 0.578 | 0.500 | 0.438 |
+| + `resting_share` | 0.796 | 0.771 | 0.715 | 0.666 | 0.600 | 0.543 |
+| **Distant scene, whole scene** | | | | | | |
+| HM | 0.852 | 0.767 | 0.722 | 0.680 | 0.649 | 0.634 |
+| DHM | 0.866 | 0.851 | 0.813 | 0.778 | 0.723 | 0.694 |
+| DHM, `grouped` | 0.868 | 0.855 | 0.820 | 0.786 | 0.731 | 0.700 |
+| + `moving_share` | 0.857 | 0.843 | 0.808 | 0.780 | 0.740 | 0.718 |
+| + `resting_share` | 0.866 | 0.855 | 0.829 | 0.806 | 0.767 | 0.746 |
+| **Original scene, whole scene** | | | | | | |
+| HM | 0.951 | 0.916 | 0.854 | 0.792 | 0.702 | 0.657 |
+| DHM | 0.968 | 0.929 | 0.845 | 0.768 | 0.660 | 0.596 |
+| DHM, `grouped` | 0.968 | 0.948 | 0.875 | 0.803 | 0.692 | 0.628 |
+| + `moving_share` | 0.970 | 0.951 | 0.892 | 0.839 | 0.765 | 0.736 |
+| + `resting_share` | 0.970 | 0.951 | 0.892 | 0.838 | 0.763 | 0.734 |
+
+- The distant scene reproduces the defect: `moving_share` alone lowers the F-measure
+  near moving objects, by 0.12 at `t* = 10`. `resting_share` recovers most of it.
+- Near moving objects, it stays up to 0.012 below `grouped` alone. Vehicles seen from
+  the side slide along themselves, so most of their places stay occupied and some are
+  still held at rest.
+- Requiring the confirmation in only one of the compared frames left slow objects
+  held at rest, even with a share of 0.95.
+- Counting only observed places in `moving_share` made no further difference, so this
+  was not added.
+- Static structure in KITTI is less regular than these walls, so fewer of its places
+  may be confirmed and more spurious motion may remain there.
+
+### Confirmed rest on KITTI
+
+Same protocol as [before](#the-same-options-on-kitti), one random seed, with the values
+fixed on synthetic data (0.05, 0.8, 4 earlier frames). All rows use `grouped`. The
+drives are not independent test data, because the defect was found on 0005.
+
+| F-measure at t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **0017, near moving objects** | | | | | | |
+| `grouped` | 0.787 | 0.740 | 0.684 | 0.565 | 0.398 | 0.298 |
+| + `moving_share` | 0.787 | 0.740 | 0.683 | 0.565 | 0.395 | 0.291 |
+| + `resting_share` | 0.787 | 0.740 | 0.684 | 0.566 | 0.398 | 0.298 |
+| **0005, near moving objects** | | | | | | |
+| `grouped` | 0.713 | 0.681 | 0.601 | 0.499 | 0.347 | 0.277 |
+| + `moving_share` | 0.709 | 0.674 | 0.585 | 0.481 | 0.330 | 0.272 |
+| + `resting_share` | 0.713 | 0.680 | 0.598 | 0.495 | 0.344 | 0.280 |
+| **0017, whole scene** | | | | | | |
+| HM | 0.681 | 0.660 | 0.606 | 0.583 | 0.571 | 0.566 |
+| `grouped` | 0.743 | 0.741 | 0.724 | 0.696 | 0.638 | 0.598 |
+| + `moving_share` | 0.751 | 0.751 | 0.741 | 0.722 | 0.673 | 0.640 |
+| + `resting_share` | 0.751 | 0.751 | 0.740 | 0.721 | 0.671 | 0.638 |
+| **0005, whole scene** | | | | | | |
+| HM | 0.762 | 0.752 | 0.723 | 0.700 | 0.654 | 0.621 |
+| `grouped` | 0.809 | 0.802 | 0.776 | 0.743 | 0.692 | 0.656 |
+| + `moving_share` | 0.807 | 0.801 | 0.775 | 0.739 | 0.681 | 0.647 |
+| + `resting_share` | 0.806 | 0.800 | 0.774 | 0.736 | 0.678 | 0.643 |
+
+Velocities after five scans, from a one-off script that is not in the repository:
+
+| | `grouped` | + `moving_share` | + `resting_share` |
+|---|---|---|---|
+| 0005, van: wrong holds | 0 of 72 | 5 of 72 | 0 of 72 |
+| 0005, van: median / mean error (m/s) | 0.35 / 0.69 | 0.35 / 1.10 | 0.35 / 0.69 |
+| 0017, others above 0.5 m/s | 35 % | 8 % | 13 % |
+| 0005, others above 0.5 m/s | 46 % | 16 % | 32 % |
+
+- `resting_share` removes the wrong holds, and the F-measure near moving objects is
+  within 0.004 of `grouped` alone again.
+- Over the whole scene the stationary test helps in 0017 (0.638 against 0.598 at
+  `t* = 10`), but in 0005 it stays below `grouped` alone (0.643 against 0.656), although
+  it halts part of the spurious motion. `resting_share` does not change that, so the
+  wrong holds of the van are not the reason. The reason is unknown; 0005 is the drive
+  with a moving sensor.
+- No setting is best on both drives. The paper is still not reproduced: at `t* = 10`
+  the best values near moving objects are 0.298 and 0.280, against 0.649 and 0.625.
+
+## Smallest object `n_c`
+
+The paper drops objects with fewer than `n_c` clusters as noise but does not give the
+value. The default of 3 is an arbitrary choice. `--min-clusters` overrides it. Dropped
+clusters are not added to `H_a` either, so `n_c` changes both which objects get a motion
+and which occupied clusters are in the map.
+
+"With options" is `--link-ratio 2 --noise 0.001 --weight-decay incremental
+--density-check same_class --matching grouped`. The far scene is
+`synthetic_2d_far`. Share of the occupied clusters of one scan that is dropped:
+
+| `n_c` = | 1 | 3 | 5 | 10 | 20 |
+|---|---|---|---|---|---|
+| **With options (link distance `2 r_c`)** | | | | | |
+| Synthetic | 0 % | 0 % | 0 % | 0 % | 19 % |
+| Synthetic, far | 0 % | 3 % | 3 % | 6 % | 14 % |
+| 0017 | 0 % | 2 % | 4 % | 10 % | 20 % |
+| 0005 | 0 % | 2 % | 3 % | 5 % | 9 % |
+| **Literal (link distance `r_c`)** | | | | | |
+| Synthetic | 0 % | 8 % | 32 % | 49 % | 76 % |
+| Synthetic, far | 0 % | 18 % | 43 % | 78 % | 89 % |
+| 0017 | 0 % | 22 % | 37 % | 57 % | 69 % |
+| 0005 | 0 % | 8 % | 14 % | 23 % | 31 % |
+
+### Synthetic data
+
+F-measure in the dynamic areas, five random seeds:
+
+| F-measure at t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **Synthetic, with options** | | | | | | |
+| HM | 0.941 | 0.811 | 0.609 | 0.419 | 0.115 | 0.011 |
+| `n_c` = 1 | 0.956 | 0.888 | 0.698 | 0.469 | 0.086 | 0.016 |
+| `n_c` = 3 | 0.955 | 0.887 | 0.700 | 0.474 | 0.091 | 0.016 |
+| `n_c` = 5 | 0.955 | 0.887 | 0.697 | 0.477 | 0.097 | 0.016 |
+| `n_c` = 10 | 0.955 | 0.887 | 0.695 | 0.470 | 0.093 | 0.015 |
+| `n_c` = 20 | 0.943 | 0.873 | 0.698 | 0.467 | 0.088 | 0.014 |
+| **Synthetic, far, with options** | | | | | | |
+| HM | 0.776 | 0.451 | 0.324 | 0.219 | 0.118 | 0.055 |
+| `n_c` = 1 | 0.785 | 0.743 | 0.674 | 0.570 | 0.486 | 0.419 |
+| `n_c` = 3 | 0.807 | 0.773 | 0.733 | 0.681 | 0.616 | 0.560 |
+| `n_c` = 5 | 0.808 | 0.775 | 0.733 | 0.683 | 0.614 | 0.558 |
+| `n_c` = 10 | 0.806 | 0.771 | 0.728 | 0.674 | 0.605 | 0.540 |
+| `n_c` = 20 | 0.654 | 0.617 | 0.547 | 0.479 | 0.427 | 0.390 |
+| **Synthetic, literal** | | | | | | |
+| `n_c` = 1 | 0.918 | 0.284 | 0.173 | 0.277 | 0.039 | 0.000 |
+| `n_c` = 3 | 0.920 | 0.314 | 0.201 | 0.314 | 0.056 | 0.000 |
+| `n_c` = 5 | 0.930 | 0.374 | 0.232 | 0.364 | 0.077 | 0.000 |
+| `n_c` = 10 | 0.910 | 0.611 | 0.398 | 0.443 | 0.103 | 0.000 |
+| `n_c` = 20 | 0.882 | 0.763 | 0.533 | 0.442 | 0.090 | 0.000 |
+| **Synthetic, far, literal** | | | | | | |
+| `n_c` = 1 | 0.389 | 0.455 | 0.305 | 0.050 | 0.025 | 0.001 |
+| `n_c` = 3 | 0.402 | 0.461 | 0.309 | 0.104 | 0.018 | 0.000 |
+| `n_c` = 5 | 0.424 | 0.478 | 0.326 | 0.101 | 0.025 | 0.000 |
+| `n_c` = 10 | 0.479 | 0.519 | 0.337 | 0.106 | 0.061 | 0.005 |
+| `n_c` = 20 | 0.347 | 0.340 | 0.256 | 0.105 | 0.083 | 0.018 |
+
+- With the options, 3, 5 and 10 are close to each other. In the far scene 1 and 20 are
+  clearly worse.
+- With the literal settings a larger `n_c` often helps, but no value makes DHM better
+  than HM at `t* = 1` in the first scene. The segments are small there, so a large `n_c`
+  removes most of the occupied clusters.
+
+### KITTI
+
+Same protocol as [before](#the-same-options-on-kitti), with the options. Rows are means
+over three random seeds, except those marked with (1), which are one seed.
+
+| F-measure at t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **0017, near moving objects** | | | | | | |
+| `n_c` = 1 (1) | 0.785 | 0.737 | 0.680 | 0.566 | 0.394 | 0.294 |
+| `n_c` = 3 | 0.781 | 0.740 | 0.678 | 0.567 | 0.387 | 0.299 |
+| `n_c` = 5 | 0.782 | 0.739 | 0.676 | 0.555 | 0.367 | 0.291 |
+| `n_c` = 10 | 0.780 | 0.732 | 0.673 | 0.554 | 0.360 | 0.281 |
+| `n_c` = 20 (1) | 0.786 | 0.734 | 0.677 | 0.550 | 0.392 | 0.310 |
+| **0005, near moving objects** | | | | | | |
+| `n_c` = 1 (1) | 0.712 | 0.677 | 0.596 | 0.492 | 0.337 | 0.272 |
+| `n_c` = 3 | 0.715 | 0.682 | 0.600 | 0.494 | 0.338 | 0.277 |
+| `n_c` = 5 | 0.718 | 0.687 | 0.604 | 0.501 | 0.342 | 0.281 |
+| `n_c` = 10 | 0.720 | 0.689 | 0.606 | 0.498 | 0.339 | 0.281 |
+| `n_c` = 20 (1) | 0.720 | 0.691 | 0.612 | 0.521 | 0.367 | 0.302 |
+| **0017, whole scene** | | | | | | |
+| HM (1) | 0.681 | 0.660 | 0.606 | 0.583 | 0.571 | 0.566 |
+| `n_c` = 1 (1) | 0.741 | 0.737 | 0.718 | 0.689 | 0.631 | 0.591 |
+| `n_c` = 3 | 0.743 | 0.741 | 0.725 | 0.699 | 0.642 | 0.604 |
+| `n_c` = 5 | 0.742 | 0.741 | 0.725 | 0.698 | 0.640 | 0.601 |
+| `n_c` = 10 | 0.740 | 0.738 | 0.720 | 0.694 | 0.636 | 0.597 |
+| `n_c` = 20 (1) | 0.737 | 0.734 | 0.717 | 0.690 | 0.633 | 0.594 |
+| **0005, whole scene** | | | | | | |
+| HM (1) | 0.762 | 0.752 | 0.723 | 0.700 | 0.654 | 0.621 |
+| `n_c` = 1 (1) | 0.807 | 0.800 | 0.773 | 0.741 | 0.688 | 0.652 |
+| `n_c` = 3 | 0.809 | 0.803 | 0.777 | 0.745 | 0.696 | 0.659 |
+| `n_c` = 5 | 0.812 | 0.805 | 0.779 | 0.748 | 0.699 | 0.662 |
+| `n_c` = 10 | 0.813 | 0.806 | 0.780 | 0.750 | 0.700 | 0.665 |
+| `n_c` = 20 (1) | 0.813 | 0.806 | 0.780 | 0.750 | 0.698 | 0.664 |
+
+The one-seed rows should be compared with `n_c` = 3 of the same seed. At `t* = 10` that
+is 0.298 (0017) and 0.277 (0005) near moving objects, and 0.598 and 0.656 over the whole
+scene.
+
+- No value is best everywhere. From 3 to 10 the means over the whole scene differ by at
+  most 0.007. The sign is opposite on the two drives and the same for all three seeds at
+  `t* = 10`: a larger `n_c` is slightly worse in 0017 and slightly better in 0005.
+- Near moving objects in 0017, 5 and 10 are lower than 3 from `t* = 5` on, mostly
+  because of one seed (up to 0.062 lower at `t* = 8`).
+- A larger `n_c` raises the precision and lowers the recall, as expected when occupied
+  clusters are removed. Over the whole of 0017 at `t* = 0` (seed 0), going from 3 to 20
+  changes the precision from 0.594 to 0.608 and the recall from 0.992 to 0.933.
+- With the literal settings (one seed, 3 against 10) DHM stays far below HM from
+  `t* = 1` on: at `t* = 10` over the whole scene 0.094 against 0.120 in 0017 and 0.054
+  against 0.058 in 0005.
+
+To separate the two effects, a one-off script that is not in the repository kept objects
+below 10 clusters in the map but gave them no motion (three seeds, `t* = 10`):
+
+| | `n_c` = 3 | `n_c` = 10 | 3, but no motion below 10 |
+|---|---|---|---|
+| 0017, near moving objects | 0.299 | 0.281 | 0.292 |
+| 0005, near moving objects | 0.277 | 0.281 | 0.267 |
+| 0017, whole scene | 0.604 | 0.597 | 0.610 |
+| 0005, whole scene | 0.659 | 0.665 | 0.663 |
+
+Without motion of small objects, the whole scene is slightly better on both drives and
+the area near moving objects slightly worse, for every seed. Small objects are thus a
+mixture of static structure with a wrong motion and parts of moving objects.
+
+The default stays 3. Neither data set gives a reason to change it, and the two drives are
+not independent test data. `n_c` does not explain the gap to the paper: with the options
+no value gets above 0.310 near moving objects at `t* = 10`, against 0.649 and 0.625.
+
+## Where the time of an update goes
+
+`scripts/benchmark_update.py`, one process with nothing else running, on an AMD Ryzen 9
+7945HX. The table shows the fifth and slowest of five updates in milliseconds (median
+of 3 runs in 2D, a single run on KITTI). Updates start at frame 0, and at frame 64 in
+0005 (`--start 64`). "With options" is `--link-ratio 2 --noise
+0.001 --weight-decay incremental --density-check same_class --matching grouped`.
+
+| ms | 2D, literal | 2D, with options | 0017, literal | 0017, with options | 0005, literal | 0005, with options |
+|---|---|---|---|---|---|---|
+| Clustering | 135 | 135 | 1137 | 1147 | 1092 | 1063 |
+| Matching and ICP | 66 | 23 | 5849 | 1445 | 6313 | 1911 |
+| Propagation | 4 | 1 | 981 | 220 | 792 | 189 |
+| Adding hinges | 5 | 6 | 94 | 95 | 75 | 80 |
+| Features | 109 | 85 | 3977 | 1814 | 12880 | 2146 |
+| SGD | 158 | 153 | 7468 | 7337 | 8785 | 7400 |
+| Other | 2 | 1 | 14 | 8 | 17 | 16 |
+| **Total** | **479** | **405** | **19520** | **12066** | **29954** | **12804** |
+| Points | 12238 | 12238 | 92865 | 92865 | 106534 | 106534 |
+| Hinges | 16304 | 16262 | 244901 | 244632 | 199217 | 197160 |
+
+The paper reports about 70 ms in 2D and 120 ms in 3D. The update times given for KITTI
+further above were measured with up to 16 runs in parallel, which slows each of them
+down by a factor of up to four.
+
+- **SGD** takes about 60 % with the options. Its time grows with the number of hinges, not
+  only with the data: the 3D map gains about 30000 to 50000 hinges per scan and none are
+  removed.
+- Inside SGD (0017, fifth update, stationary test on), 5.9 of 7.2 s go to operations on
+  the whole weight vector: subtracting the gradient (0.95 s), L2 (0.96 s), and L1
+  (4.0 s). A batch of 64 points touches only 1 % of the hinges. Regularizing the other
+  hinges later, when they are next used, gives the same result up to rounding.
+- **Features** are the largest stage for 0005 with the literal settings, because
+  objects that are not observed again get wide hinges with many points in range.
+- **ICP** aligns hundreds of small static objects with Python overhead for each one. The
+  stationary test skips most of them (0.6 s instead of 1.4 s in 0017).
+- **Clustering** is a Python loop over the seeds, with a constant time per scan.
+
+### Delayed regularization in SGD
+
+`train_sgd` now regularizes only the hinges that a batch reaches. The steps a hinge has
+missed are applied together when it is next reached, and at the end of each epoch. The
+same measurement as above, before and after the change:
+
+| ms, fifth update | 2D, literal | 2D, with options | 0017, literal | 0017, with options | 0005, literal | 0005, with options |
+|---|---|---|---|---|---|---|
+| SGD before | 158 | 153 | 7468 | 7337 | 8785 | 7400 |
+| SGD after | 109 | 84 | 1652 | 1077 | 6132 | 1378 |
+| Update before | 479 | 405 | 19520 | 12066 | 29954 | 12804 |
+| Update after | 414 | 325 | 13910 | 5838 | 27180 | 6695 |
+
+The results are the same up to rounding. After five KITTI updates starting at frame 0,
+for both drives and both settings, the weights differ by at most 8e-12 (the largest
+weight is about 5), the same weights are exactly zero, and the predictions at `t* = 0`
+for the held-out rays of the last scan differ by at most 2e-12. The F-measures above were
+therefore not computed again.
+
+The gain is small for 0005 with the literal settings, because wide hinges give each point
+many nonzero features and the time then goes to these. With the options, computing the
+features is now the slowest stage (1.8 to 2.1 s); matching, clustering and SGD take 1.0
+to 1.9 s each.
+
+### Grid search for the features
+
+`gaussian_features` used a k-d tree query with one Euclidean radius per hinge, which
+returns Python lists. It now bins the points into columns, sorts them by height within
+each column, and reads the candidates of a hinge as runs of consecutive points inside the
+bounding box of its ellipsoid. Hinges of similar size share a grid. The exact distance
+test is unchanged. "Before" is the state with delayed regularization:
+
+| ms, fifth update | 2D, literal | 2D, with options | 0017, literal | 0017, with options | 0005, literal | 0005, with options |
+|---|---|---|---|---|---|---|
+| Features before | 105 | 81 | 3990 | 1825 | 12590 | 2120 |
+| Features after | 41 | 28 | 1702 | 898 | 3388 | 949 |
+| Update before | 414 | 325 | 13910 | 5838 | 27180 | 6695 |
+| Update after | 356 | 270 | 11724 | 4771 | 17889 | 5520 |
+
+On the inputs of the fifth KITTI update, both versions keep exactly the same pairs of
+points and hinges, and the values differ by at most 4e-16. After five updates from frame
+0 with both drives and both settings, the weights differ by at most 8e-15, and the
+predictions at `t* = 0` and `t* = 10` for a quarter of the held-out rays' points by at
+most 3e-15. The F-measures above were therefore not computed again.
+
+With the options, matching and ICP (1.4 to 1.8 s) is now the slowest stage, followed by
+SGD and clustering (1.0 to 1.4 s each).
+
+### Aligning all objects at once
+
+`sparse_icp` now takes all matched objects of a frame, with their points in one array,
+instead of one object per call. "Before" is the state with the grid search:
+
+| ms, fifth update | 2D, literal | 2D, with options | 0017, literal | 0017, with options | 0005, literal | 0005, with options |
+|---|---|---|---|---|---|---|
+| Matching and ICP before | 64 | 21 | 6116 | 1400 | 6405 | 1832 |
+| Matching and ICP after | 23 | 11 | 626 | 381 | 1650 | 700 |
+| Update before | 356 | 270 | 11724 | 4771 | 17889 | 5520 |
+| Update after | 322 | 253 | 6154 | 3895 | 12866 | 4259 |
+
+The results are bit for bit the same. This holds for the transforms of every object in
+four updates with both drives and both settings, and for the whole map and its
+predictions at `t* = 0` and `t* = 10` after five updates.
+
+**Motion of small objects depends on rounding.** A first version that added numbers in
+another order was a little faster, but moved some clusters by more than 1 mm, and up to
+2.3 m, in 2 to 5 % (0017) and 6 to 11 % (0005) of the objects with the options,
+and in 9 to 16 % with the literal settings. The previous code is just as sensitive:
+changing its input by 1e-14 m moves about as many objects by as much. Most of them have
+only 3 to 5 clusters in one of the frames, and ICP then settles on other pairs. Their
+estimated motion therefore carries little information, whichever version is used.
+
+With the options, SGD and clustering (1.0 to 1.3 s each) are now the slowest stages,
+followed by the features (0.9 s).
+
+### Clustering without a loop over the seeds
+
+`quick_means` visited one seed after the other. It now finds all pairs of points within
+the outer radius at once, chooses the seeds in a few rounds (a point is a seed if every
+earlier point within the inner radius is ruled out), and computes the statistics of all
+clusters together. "Before" is the state with all objects aligned at once:
+
+| ms, fifth update | 2D, literal | 2D, with options | 0017, literal | 0017, with options | 0005, literal | 0005, with options |
+|---|---|---|---|---|---|---|
+| Clustering before | 132 | 127 | 1127 | 1160 | 1035 | 1016 |
+| Clustering after | 11 | 11 | 170 | 190 | 237 | 235 |
+| Update before | 322 | 253 | 6154 | 3895 | 12866 | 4259 |
+| Update after | 197 | 137 | 5147 | 2728 | 12147 | 3512 |
+
+The results are bit for bit the same: the clusters of the occupied and the free points of
+one scan of each drive and of the synthetic scene with three sets of radii, and the whole
+map and its predictions at `t* = 0` and `t* = 10` after five KITTI updates with both
+settings. The pairs are held in memory (about 3 million for a KITTI scan), which would
+become a problem for clouds with thousands of points within one radius.
+
+Compared to the first measurement, an update with the options takes a third of the time in
+2D and about a quarter on KITTI. The slowest stages are now SGD (1.0 to 1.4 s) and the
+features (0.9 s); with the literal settings also the propagation of the many objects
+(0.8 to 1.0 s).
+
+### Compiling the SGD loop
+
+Each batch needs the weights left by the one before, so this loop cannot be replaced by
+array operations. It is now compiled with Numba, a new dependency, and runs on one
+thread. The algorithm is unchanged. "Before" is the state with the new clustering:
+
+| ms, fifth update | 2D, literal | 2D, with options | 0017, literal | 0017, with options | 0005, literal | 0005, with options |
+|---|---|---|---|---|---|---|
+| SGD before | 111 | 81 | 1618 | 1009 | 6043 | 1372 |
+| SGD after | 25 | 18 | 523 | 299 | 1563 | 441 |
+| Update before | 197 | 137 | 5147 | 2728 | 12147 | 3512 |
+| Update after | 110 | 78 | 4079 | 1975 | 7680 | 2647 |
+
+After five KITTI updates with both drives and both settings, the weights differ by at most
+1.1e-12, the same weights are exactly zero, and the predictions at `t* = 0` and `t* = 10`
+for a quarter of the held-out rays' points differ by at most 3e-13. Clusters and motion
+models are bit for bit the same, because they do not depend on the weights.
+
+Compiling takes about 0.6 s at the first training of every process. It is not included in
+the table and not cached between runs.
+
+In 2D, an update with the options now takes about as long as in the paper (78 ms against
+about 70 ms, on other data and another machine). On KITTI it takes 16 to 22 times as long.
+The features (0.8 to 1.0 s) and matching with ICP (0.4 to 0.7 s) are the slowest stages.
+
+### Compiling the features
+
+The grid search and the distances are now one loop compiled with Numba, on one thread,
+which writes the sparse matrix directly. `Sigma + P` is also computed for all objects at
+once. "Before" is the state with the compiled SGD loop:
+
+| ms, fifth update | 2D, literal | 2D, with options | 0017, literal | 0017, with options | 0005, literal | 0005, with options |
+|---|---|---|---|---|---|---|
+| Features before | 41 | 29 | 1677 | 835 | 3323 | 969 |
+| Features after | 35 | 26 | 649 | 437 | 1329 | 475 |
+| Update before | 110 | 78 | 4079 | 1975 | 7680 | 2647 |
+| Update after | 107 | 77 | 3086 | 1649 | 5768 | 2165 |
+
+The results are bit for bit the same, for the features of the fifth KITTI update and for
+the whole map and its predictions at `t* = 0` and `t* = 10` after five updates, with both
+drives and both settings. Compiling both loops takes about 1 s per process.
+
+With the options, a KITTI update now takes 14 to 18 times as long as in the paper. No
+single stage dominates any more: matching with ICP (0.4 to 0.7 s), features and SGD (0.3
+to 0.5 s each), and clustering and propagation (0.2 to 0.3 s each). With the literal
+settings, propagation (0.8 to 1.0 s) is among the slowest, because it handles one object
+at a time.

@@ -1,0 +1,29 @@
+[project]
+name = "dhm-unofficial"
+version = "0.0.0"
+description = "Unofficial implementation of Dynamic Hilbert Maps (ICRA 2019)"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = ["matplotlib", "numba", "numpy", "pyyaml", "scipy"]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["dhm"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "NPY"]

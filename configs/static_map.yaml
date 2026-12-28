@@ -1,0 +1,19 @@
+# Static Hilbert map. Only cluster_resolution comes from the paper; every other
+# value is not reported there and is an ARBITRARY CHOICE (docs/deviations.md).
+
+cluster_resolution: 0.25   # r_c, meters
+
+# Quick-Means radii as multiples of r_c, and the smallest cluster kept.
+inner_radius_ratio: 0.5
+outer_radius_ratio: 1.0
+min_points: 1
+
+min_std: 0.1               # meters; added in quadrature to every hinge covariance
+kernel_cutoff: 4.0         # Mahalanobis distance beyond which a kernel is zero
+
+# Classifier, Eq. (4)
+lambda_1: 0.01             # L2
+lambda_2: 0.001            # L1
+learning_rate: 1.0
+epochs: 10
+batch_size: 64

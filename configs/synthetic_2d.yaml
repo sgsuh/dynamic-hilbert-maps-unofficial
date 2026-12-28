@@ -1,0 +1,44 @@
+# Synthetic 2D scene loosely modelled on Fig. 3 of the paper: two moving
+# vehicles, a small obstacle in front of the sensor, and two background walls.
+#
+# The paper does not report the parameters of its simulation. Every value here
+# is an ARBITRARY CHOICE except the 180 degree field of view and the 30 m
+# maximum range, which the paper gives for its first real 2D dataset.
+#
+# Units: meters, seconds, degrees. Boxes are filled rectangles.
+
+seed: 0
+dt: 0.1            # seconds between frames
+n_frames: 44       # vehicle_1 would reach right_wall soon after the last frame
+
+lidar:
+  position: [0.0, -8.0]
+  heading_deg: 90.0
+  fov_deg: 180.0
+  n_beams: 361
+  max_range: 30.0
+  range_noise_std: 0.02
+
+free_space:
+  spacing: 0.5     # distance between consecutive samples along a ray
+  margin: 0.1      # gap kept between the last sample and the measured hit
+
+objects:
+  - name: top_wall
+    center: [0.0, 7.6]
+    size: [26.0, 0.2]
+  - name: right_wall
+    center: [13.0, 0.0]
+    size: [0.2, 15.0]
+  - name: obstacle
+    center: [0.0, -1.9]
+    size: [3.6, 0.2]
+  - name: vehicle_1
+    center: [-9.0, 2.2]
+    size: [4.0, 2.0]
+    velocity: [4.5, 0.0]
+  - name: vehicle_2
+    center: [9.0, 2.2]
+    size: [4.0, 2.0]
+    heading_deg: -90.0
+    velocity: [0.0, -4.5]

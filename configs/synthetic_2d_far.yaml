@@ -1,0 +1,59 @@
+# Synthetic 2D scene with distant objects and sparse free space, for the test of
+# stationary objects. As in the KITTI preprocessing, free space is only sampled along
+# some beams, so that its points thin out with range. The number of beams was set to
+# roughly match the distances between vehicle clusters and free clusters found in
+# KITTI drive 0005 (docs/results.md). Every other value is an ARBITRARY CHOICE.
+#
+# Units: meters, seconds, degrees. Boxes are filled rectangles.
+
+seed: 0
+dt: 0.1
+n_frames: 24       # leaving would reach the path of crossing after the last frame
+n_free_beams: 72
+
+lidar:
+  position: [0.0, 0.0]
+  heading_deg: 90.0
+  fov_deg: 180.0
+  n_beams: 1441
+  max_range: 50.0
+  range_noise_std: 0.02
+
+free_space:
+  spacing: 1.0
+  margin: 0.3
+
+objects:
+  - name: back_wall
+    center: [0.0, 46.0]
+    size: [36.0, 0.2]
+  - name: side_wall
+    center: [-18.0, 24.0]
+    size: [0.2, 30.0]
+  - name: parked_1
+    center: [15.0, 20.0]
+    size: [4.0, 2.0]
+    heading_deg: 90.0
+  - name: parked_2
+    center: [15.0, 32.0]
+    size: [4.0, 2.0]
+    heading_deg: 90.0
+  - name: leaving
+    center: [3.0, 20.0]
+    size: [5.0, 2.0]
+    heading_deg: 90.0
+    velocity: [0.0, 7.5]
+  - name: crossing
+    center: [-13.0, 42.0]
+    size: [4.0, 1.8]
+    velocity: [7.5, 0.0]
+  - name: near_vehicle
+    center: [-4.0, 10.0]
+    size: [4.0, 1.8]
+    heading_deg: 90.0
+    velocity: [0.0, 4.5]
+  - name: slow
+    center: [9.0, 26.0]
+    size: [1.8, 0.6]
+    heading_deg: 90.0
+    velocity: [0.0, 1.5]

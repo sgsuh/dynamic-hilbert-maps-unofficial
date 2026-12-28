@@ -1,0 +1,32 @@
+# Object segmentation, association, motion estimation, and motion models.
+#
+# link_distance_ratio, icp.p, motion_model, and rotate_centers follow the paper. It
+# does not report the other values, so they are ARBITRARY CHOICES
+# (docs/deviations.md).
+
+link_distance_ratio: 1.0   # clusters closer than this many r_c share an object
+min_clusters: 3            # n_c, smallest object kept
+association_distance: 1.0  # d_c, meters
+
+# Options that are not in the paper, all off (docs/deviations.md).
+matching: closest          # "grouped" aligns all parts of a differently split object
+moving_share: null         # smallest share of clusters in newly free or newly
+                           # occupied space for an object to count as moving
+moving_history: 4          # earlier frames compared for moving_share
+resting_share: null        # with moving_share: smallest share of clusters whose places
+                           # were occupied in every compared frame of an object at rest
+
+icp:
+  initialization: centroid # or identity
+  p: 1.0                   # exponent of the residual norm
+  penalty: 10.0            # ADMM penalty, 1/meters
+  max_iterations: 50
+  admm_iterations: 20
+  tolerance: 1.0e-4        # meters
+
+motion_model:
+  observation: velocity    # H = [0 I] as in Eq. (12); "position" is not in the paper
+  process_noise: null      # Q = value * I; null means r_c
+  observation_noise: null  # R = value * I; null means r_c
+
+rotate_centers: false      # true also turns cluster centers (not in the paper)

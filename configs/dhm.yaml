@@ -1,0 +1,9 @@
+# Accumulated map. The paper does not specify warm_start; the choice is ARBITRARY.
+
+warm_start: true        # retrain from the propagated weights instead of zero
+weight_decay: paper     # "incremental" is not in the paper (docs/deviations.md)
+density_check: all      # hinges compared with new clusters; "same_class" is not in the paper
+
+# Weakening of free space in future predictions. Both are off, as in the paper.
+free_half_life: null    # time steps after which free-space weights are halved
+free_yields: false      # weaken free space where objects are predicted to arrive
