@@ -735,3 +735,26 @@ the table and not cached between runs.
 In 2D, an update with the options now takes about as long as in the paper (78 ms against
 about 70 ms, on other data and another machine). On KITTI it takes 16 to 22 times as long.
 The features (0.8 to 1.0 s) and matching with ICP (0.4 to 0.7 s) are the slowest stages.
+
+### Compiling the features
+
+The grid search and the distances are now one loop compiled with Numba, on one thread,
+which writes the sparse matrix directly. `Sigma + P` is also computed for all objects at
+once. "Before" is the state with the compiled SGD loop:
+
+| ms, fifth update | 2D, literal | 2D, with options | 0017, literal | 0017, with options | 0005, literal | 0005, with options |
+|---|---|---|---|---|---|---|
+| Features before | 41 | 29 | 1677 | 835 | 3323 | 969 |
+| Features after | 35 | 26 | 649 | 437 | 1329 | 475 |
+| Update before | 110 | 78 | 4079 | 1975 | 7680 | 2647 |
+| Update after | 107 | 77 | 3086 | 1649 | 5768 | 2165 |
+
+The results are bit for bit the same, for the features of the fifth KITTI update and for
+the whole map and its predictions at `t* = 0` and `t* = 10` after five updates, with both
+drives and both settings. Compiling both loops takes about 1 s per process.
+
+With the options, a KITTI update now takes 14 to 18 times as long as in the paper. No
+single stage dominates any more: matching with ICP (0.4 to 0.7 s), features and SGD (0.3
+to 0.5 s each), and clustering and propagation (0.2 to 0.3 s each). With the literal
+settings, propagation (0.8 to 1.0 s) is among the slowest, because it handles one object
+at a time.

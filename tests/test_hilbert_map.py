@@ -47,13 +47,12 @@ def test_features_match_the_kernel_definition(dim):
 
 
 @pytest.mark.parametrize("dim", [2, 3])
-@pytest.mark.parametrize("block", [1, 100, 2**16])
-def test_features_find_every_point_for_hinges_of_any_size(monkeypatch, dim, block):
-    monkeypatch.setattr("dhm.hilbert_map.PAIRS_PER_BLOCK", block)
+@pytest.mark.parametrize("distance", [0, 1e5])  # of a single point far from all others
+def test_features_find_every_point_for_hinges_of_any_size(dim, distance):
     rng = np.random.default_rng(7)
     # Map coordinates far from zero, with some points repeated and some hinges out of reach.
     points = 1000 + rng.uniform(-10, 10, (300, dim))
-    points = np.concatenate([points, points[:20]])
+    points = np.concatenate([points, points[:20], points[:1] + distance])
     means = 1000 + rng.uniform(-30, 30, (100, dim))
     means[:50] = points[:50]
     factors = rng.normal(size=(100, dim, dim)) * 10 ** rng.uniform(-2, 1, (100, 1, 1))
@@ -64,6 +63,7 @@ def test_features_find_every_point_for_hinges_of_any_size(monkeypatch, dim, bloc
     features = gaussian_features(points, means, covariances, cutoff=4.0)
     assert (expected.max(axis=0) == 0).any()
     np.testing.assert_allclose(features.toarray(), expected, atol=1e-9)
+    assert features.has_canonical_format
 
 
 def test_features_are_zero_when_no_point_is_in_reach():

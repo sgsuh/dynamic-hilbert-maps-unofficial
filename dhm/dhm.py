@@ -16,7 +16,7 @@ from dhm.clustering import Clusters
 from dhm.hilbert_map import StaticMapConfig, extract_hinges, gaussian_features, train_sgd
 from dhm.motion import MotionConfig, MotionEvidence, estimate_motion
 from dhm.motion_model import MotionModel, PlanarMotion
-from dhm.propagation import effective_covariances, propagate_clusters
+from dhm.propagation import location_covariance, propagate_clusters
 
 STATIC = -1
 
@@ -89,11 +89,12 @@ class AccumulatedMap:
 
     def effective_covariances(self) -> np.ndarray:
         """Return ``Sigma' = Sigma + P`` for every hinge."""
-        covariances = self.clusters.covariances.copy()
+        dim = self.clusters.means.shape[1]
+        # One entry per track, and a last one of zeros for hinges without a motion model.
+        added = np.zeros((max(self.models, default=-1) + 2, dim, dim))
         for track, model in self.models.items():
-            own = self.tracks == track
-            covariances[own] = effective_covariances(covariances[own], model)
-        return covariances
+            added[track] = location_covariance(model, dim)
+        return self.clusters.covariances + added[self.tracks]
 
     def features(self, points: np.ndarray, cutoff: float):
         """Return kernel values using ``Sigma' = Sigma + P``."""

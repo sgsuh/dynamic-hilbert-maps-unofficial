@@ -13,7 +13,6 @@ from scipy.special import expit
 
 from dhm.clustering import Clusters, quick_means
 
-PAIRS_PER_BLOCK = 2**16  # small enough for the arrays of a block to stay in the CPU cache
 STABILITY_BATCHES = 3  # batches used to estimate the largest stable learning rate
 
 
@@ -50,51 +49,81 @@ class StaticMapConfig:
             return cls(**yaml.safe_load(file))
 
 
-def _enumerate(counts: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Return the owner and the position of every item, for owners with these item counts."""
-    owners = np.repeat(np.arange(len(counts)), counts)
-    return owners, np.arange(len(owners)) - (np.cumsum(counts) - counts)[owners]
+def _sort_into_columns(points: np.ndarray, size: float) -> tuple:
+    """Sort 3D points into square columns along the last axis, and by height within them.
 
-
-def _candidate_runs(
-    points: np.ndarray, means: np.ndarray, extents: np.ndarray
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Find the points that can lie in the boxes ``means`` +- ``extents``.
-
-    Points are binned into square columns along the last axis and sorted within them,
-    so the candidates of a hinge are one run of consecutive points per column. Returns
-    the order of the points, and the hinge, start, and length of each run.
+    Returns the order of the points, the first position of each column in this order,
+    the number of columns along both horizontal axes, and their width. The width is at
+    least ``size``, and larger if there would be many more columns than points.
     """
-    size = extents[:, :-1].max()
-    origin = points.min(axis=0)
-    cells = np.floor((points - origin)[:, :-1] / size).astype(np.int64)
+    offsets = (points - points.min(axis=0))[:, :2]
+    while np.prod(np.floor(offsets.max(axis=0) / size) + 1) > 8 * len(points) + 64:
+        size *= 2
+    cells = np.floor(offsets / size).astype(np.int64)
     shape = cells.max(axis=0) + 1
-    low = np.floor((means - extents - origin)[:, :-1] / size)
-    high = np.floor((means + extents - origin)[:, :-1] / size)
-    low, high = np.clip(low, 0, shape).astype(np.int64), np.clip(high, -1, shape - 1)
-    widths = np.maximum(high.astype(np.int64) - low + 1, 0)
+    columns = cells[:, 0] * shape[1] + cells[:, 1]
+    order = np.lexsort((points[:, 2], columns))
+    starts = np.searchsorted(columns[order], np.arange(shape.prod() + 1))
+    return order, starts, shape, size
 
-    columns = np.zeros(len(points), dtype=np.int64)
-    hinges, reached = np.arange(len(means)), np.zeros(len(means), dtype=np.int64)
-    for axis, count in enumerate(shape):
-        columns = columns * count + cells[:, axis]
-        owners, offsets = _enumerate(widths[hinges, axis])
-        hinges = hinges[owners]
-        reached = reached[owners] * count + low[hinges, axis] + offsets
 
-    # One sorted key holds the column and the height; the columns are kept far apart.
-    heights = points[:, -1] - origin[-1]
-    span = 2 * (heights.max() + 1)
-    keys = columns * span + heights
-    order = np.argsort(keys)
-    keys = keys[order]
-    centers = means[:, -1] - origin[-1]
-    margins = extents[:, -1] * (1 + 1e-9) + 4 * np.spacing(keys[-1] + span)
-    bottom, top = np.clip([centers - margins, centers + margins], -span / 4, 3 * span / 4)
-    starts = np.searchsorted(keys, reached * span + bottom[hinges])
-    lengths = np.searchsorted(keys, reached * span + top[hinges], side="right") - starts
-    found = lengths > 0
-    return order, hinges[found], starts[found], lengths[found]
+@njit
+def _cell_range(center: float, extent: float, size: float, count: int) -> tuple[int, int]:
+    """Return the first cell in reach, and the one after the last."""
+    # Clipped before the conversion, because far hinges can exceed the integers.
+    low = min(max(np.floor((center - extent) / size), 0.0), float(count))
+    high = min(max(np.floor((center + extent) / size) + 1, 0.0), float(count))
+    return int(low), int(high)
+
+
+@njit
+def _visit_pairs(
+    points, orders, starts, first_starts, shapes, sizes, origin,
+    means, precisions, extents, levels, limit, pointers, hinges, squared,
+):  # fmt: skip
+    """Find the points within the squared Mahalanobis distance ``limit`` of each hinge.
+
+    The first six arguments describe the grid of each level, from
+    :func:`_sort_into_columns`. If ``hinges`` is empty, the pairs of each point are only
+    counted, in ``pointers``. Otherwise ``pointers`` holds the next free position of each
+    point in ``hinges`` and ``squared``.
+    """
+    filling = len(hinges) > 0
+    for hinge in range(len(means)):
+        level = levels[hinge]
+        grid, size = points[level], sizes[level]
+        x, y, z = means[hinge]
+        reach_x, reach_y, reach_z = extents[hinge]
+        # Written out for three dimensions, which is several times faster than loops.
+        xx, yy, zz = precisions[hinge, 0, 0], precisions[hinge, 1, 1], precisions[hinge, 2, 2]
+        xy, xz = 2 * precisions[hinge, 0, 1], 2 * precisions[hinge, 0, 2]
+        yz = 2 * precisions[hinge, 1, 2]
+        first_row, end_row = _cell_range(x - origin[0], reach_x, size, shapes[level, 0])
+        first_cell, end_cell = _cell_range(y - origin[1], reach_y, size, shapes[level, 1])
+        for row in range(first_row, end_row):
+            row_start = first_starts[level] + row * shapes[level, 1]
+            for column in range(row_start + first_cell, row_start + end_cell):
+                position, stop = starts[column], starts[column + 1]
+                end = stop
+                while position < end:  # binary search for the first point above the bottom
+                    middle = (position + end) // 2
+                    if grid[middle, 2] < z - reach_z:
+                        position = middle + 1
+                    else:
+                        end = middle
+                while position < stop and grid[position, 2] <= z + reach_z:
+                    dx, dy = grid[position, 0] - x, grid[position, 1] - y
+                    dz = grid[position, 2] - z
+                    distance = (
+                        (xx * dx + xy * dy + xz * dz) * dx + (yy * dy + yz * dz) * dy + zz * dz * dz
+                    )
+                    if distance <= limit:
+                        point = orders[level, position]
+                        if filling:
+                            hinges[pointers[point]] = hinge
+                            squared[pointers[point]] = distance
+                        pointers[point] += 1
+                    position += 1
 
 
 def gaussian_features(
@@ -107,37 +136,45 @@ def gaussian_features(
     shape = (len(points), len(means))
     if 0 in shape:
         return csr_matrix(shape)
-    dim = points.shape[1]
     # The box around the ellipsoid of all points within the Mahalanobis cutoff.
     extents = cutoff * np.sqrt(np.diagonal(covariances, axis1=1, axis2=2)) * (1 + 1e-9)
-    precisions = np.linalg.inv(covariances).transpose(1, 2, 0).copy()
-    coordinates, centers = points.T.copy(), means.T.copy()
+    precisions = np.linalg.inv(covariances)
+    if points.shape[1] == 2:  # add a horizontal axis on which everything is zero
+        points, means, extents = (np.insert(a, 1, 0.0, axis=1) for a in (points, means, extents))
+        precisions = np.insert(np.insert(precisions, 1, 0.0, axis=1), 1, 0.0, axis=2)
     # Hinges of similar size share a grid, so that each reaches only a few columns.
-    radii = extents[:, :-1].max(axis=1)
-    levels = np.floor(2 * np.log2(radii / radii.min())).astype(int)
-    values, rows, columns = [], [], []
-    for level in np.unique(levels):
-        members = np.flatnonzero(levels == level)
-        order, hinges, starts, lengths = _candidate_runs(points, means[members], extents[members])
-        hinges = members[hinges]
-        blocks = np.cumsum(lengths) // PAIRS_PER_BLOCK
-        for run in np.split(np.arange(len(hinges)), np.flatnonzero(np.diff(blocks)) + 1):
-            owners, offsets = _enumerate(lengths[run])
-            point = order[starts[run][owners] + offsets]
-            hinge = hinges[run][owners]
-            deltas = [coordinates[k][point] - centers[k][hinge] for k in range(dim)]
-            squared = np.zeros(len(point))
-            for k in range(dim):
-                total = precisions[k, k][hinge] * deltas[k]
-                for other in range(k + 1, dim):
-                    total += 2 * precisions[k, other][hinge] * deltas[other]
-                squared += total * deltas[k]
-            keep = np.flatnonzero(squared <= cutoff**2)
-            values.append(np.exp(-0.5 * squared[keep]))
-            rows.append(point[keep].astype(np.int32))
-            columns.append(hinge[keep].astype(np.int32))
-    indices = (np.concatenate(rows), np.concatenate(columns))
-    return csr_matrix((np.concatenate(values), indices), shape=shape)
+    radii = extents[:, :2].max(axis=1)
+    _, levels = np.unique(np.floor(2 * np.log2(radii / radii.min())), return_inverse=True)
+    grids = [
+        _sort_into_columns(points, radii[levels == level].max())
+        for level in range(levels.max() + 1)
+    ]
+    orders, starts, shapes, sizes = zip(*grids, strict=True)
+    orders = np.stack(orders)
+    lengths = [len(part) for part in starts]
+    arguments = (
+        points[orders],
+        orders,
+        np.concatenate(starts),
+        np.cumsum(lengths) - lengths,
+        np.stack(shapes),
+        np.array(sizes),
+        points.min(axis=0),
+        means,
+        precisions,
+        extents,
+        levels,
+        float(cutoff**2),
+    )
+    # The first pass counts the pairs of each point, so that the second can put them in place.
+    counts = np.zeros(len(points), dtype=np.int64)
+    _visit_pairs(*arguments, counts, np.empty(0, dtype=np.int32), np.empty(0))
+    pointers = np.concatenate([[0], np.cumsum(counts)])
+    hinges, squared = np.empty(pointers[-1], dtype=np.int32), np.empty(pointers[-1])
+    if len(hinges) > 0:
+        _visit_pairs(*arguments, pointers[:-1].copy(), hinges, squared)
+    # Hinges are visited in order, so the entries of each row are sorted.
+    return csr_matrix((np.exp(-0.5 * squared), hinges, pointers), shape=shape)
 
 
 def objective(
