@@ -658,3 +658,30 @@ most 3e-15. The F-measures above were therefore not computed again.
 
 With the options, matching and ICP (1.4 to 1.8 s) is now the slowest stage, followed by
 SGD and clustering (1.0 to 1.4 s each).
+
+### Aligning all objects at once
+
+`sparse_icp` now takes all matched objects of a frame, with their points in one array,
+instead of one object per call. "Before" is the state with the grid search:
+
+| ms, fifth update | 2D, literal | 2D, with options | 0017, literal | 0017, with options | 0005, literal | 0005, with options |
+|---|---|---|---|---|---|---|
+| Matching and ICP before | 64 | 21 | 6116 | 1400 | 6405 | 1832 |
+| Matching and ICP after | 23 | 11 | 626 | 381 | 1650 | 700 |
+| Update before | 356 | 270 | 11724 | 4771 | 17889 | 5520 |
+| Update after | 322 | 253 | 6154 | 3895 | 12866 | 4259 |
+
+The results are bit for bit the same. This holds for the transforms of every object in
+four updates with both drives and both settings, and for the whole map and its
+predictions at `t* = 0` and `t* = 10` after five updates.
+
+**Motion of small objects depends on rounding.** A first version that added numbers in
+another order was a little faster, but moved some clusters by more than 1 mm, and up to
+2.3 m, in 2 to 5 % (0017) and 6 to 11 % (0005) of the objects with the options,
+and in 9 to 16 % with the literal settings. The previous code is just as sensitive:
+changing its input by 1e-14 m moves about as many objects by as much. Most of them have
+only 3 to 5 clusters in one of the frames, and ICP then settles on other pairs. Their
+estimated motion therefore carries little information, whichever version is used.
+
+With the options, SGD and clustering (1.0 to 1.3 s each) are now the slowest stages,
+followed by the features (0.9 s).

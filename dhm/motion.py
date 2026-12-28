@@ -122,6 +122,7 @@ def estimate_motion(
         raise ValueError("moving_share needs evidence of motion")
 
     transforms: list[RigidTransform | None] = [None] * len(association.target)
+    aligned, source_sets, target_sets = [], [], []
     for group in np.unique(source_groups[matched]):
         members = np.flatnonzero(source_groups == group)
         targets = (
@@ -129,13 +130,18 @@ def estimate_motion(
             if target_groups is None
             else np.flatnonzero(target_groups == group)
         )
-        source = np.isin(source_objects, members)
-        target = np.isin(target_objects, targets)
+        # Members without a match of their own get no transform.
+        members_matched = members[association.target[members] != NO_MATCH]
         if config.moving_share is not None and _is_at_rest(evidence, members, targets, config):
-            transform = RigidTransform.identity(source_means.shape[1])
-        else:
-            transform = sparse_icp(source_means[source], target_means[target], config.icp)
+            for member in members_matched:
+                transforms[member] = RigidTransform.identity(source_means.shape[1])
+            continue
+        aligned.append(members_matched)
+        source_sets.append(source_means[np.isin(source_objects, members)])
+        target_sets.append(target_means[np.isin(target_objects, targets)])
+    for members, transform in zip(
+        aligned, sparse_icp(source_sets, target_sets, config.icp), strict=True
+    ):
         for member in members:
-            if association.target[member] != NO_MATCH:
-                transforms[member] = transform
+            transforms[member] = transform
     return association, transforms

@@ -3,11 +3,13 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from scipy.spatial import cKDTree
 
 from dhm.association import compare_places
 from dhm.motion import MotionConfig, MotionEvidence, estimate_motion
 from dhm.registration import (
     IcpConfig,
+    PointGroups,
     RigidTransform,
     fit_rigid,
     fit_rigid_sparse,
@@ -33,6 +35,12 @@ def l_shape(length=4.0, width=2.0, spacing=0.17):
     return np.concatenate(
         [np.stack([side, 0 * side], axis=1), np.stack([0 * front + length, front], axis=1)]
     )
+
+
+def fit_one(fit, source, target, *config):
+    """Fit a single object."""
+    rotations, translations = fit(source, target, PointGroups([len(source)]), *config)
+    return RigidTransform(rotations[0], translations[0])
 
 
 def motion_of(points, angle, shift):
@@ -61,10 +69,10 @@ def test_least_squares_fit_recovers_a_transform_without_reflection():
     turn, _ = np.linalg.qr(np.random.default_rng(1).normal(size=(3, 3)))
     turn *= np.sign(np.linalg.det(turn))
     truth = RigidTransform(turn, np.array([1.0, -2.0, 0.5]))
-    result = fit_rigid(points, truth.apply(points))
+    result = fit_one(fit_rigid, points, truth.apply(points))
     np.testing.assert_allclose(result.rotation, truth.rotation, atol=1e-12)
     np.testing.assert_allclose(result.translation, truth.translation, atol=1e-12)
-    mirrored = fit_rigid(points, points * [1, 1, -1])
+    mirrored = fit_one(fit_rigid, points, points * [1, 1, -1])
     assert np.linalg.det(mirrored.rotation) == pytest.approx(1)
 
 
@@ -79,15 +87,15 @@ def test_sparse_fit_ignores_outliers_that_bias_least_squares():
     def error(result):
         return np.linalg.norm(result.apply(points) - truth.apply(points), axis=1).max()
 
-    assert error(fit_rigid(points, target)) > 0.5
-    assert error(fit_rigid_sparse(points, target, config)) < 1e-3
+    assert error(fit_one(fit_rigid, points, target)) > 0.5
+    assert error(fit_one(fit_rigid_sparse, points, target, config)) < 1e-3
 
 
 @pytest.mark.parametrize("angle, shift", [(0.0, (0.45, 0.0)), (0.05, (0.3, -0.3))])
 def test_icp_recovers_the_motion_of_an_l_shaped_object(config, angle, shift):
     points = l_shape() + [8.0, -3.0]
     truth = motion_of(points, angle, np.array(shift))
-    result = sparse_icp(points, truth.apply(points), config.icp)
+    result = sparse_icp([points], [truth.apply(points)], config.icp)[0]
     center = points.mean(axis=0)
     np.testing.assert_allclose(result.displacement(center), shift, atol=0.02)
     assert result.yaw == pytest.approx(angle, abs=0.01)
@@ -96,8 +104,55 @@ def test_icp_recovers_the_motion_of_an_l_shaped_object(config, angle, shift):
 def test_icp_from_the_identity_recovers_a_shift_below_the_cluster_spacing(config):
     points = l_shape()
     icp = replace(config.icp, initialization="identity")
-    result = sparse_icp(points, points + [0.05, 0.03], icp)
+    result = sparse_icp([points], [points + [0.05, 0.03]], icp)[0]
     np.testing.assert_allclose(result.displacement(points.mean(axis=0)), [0.05, 0.03], atol=0.005)
+
+
+def align_one_object(source, target, config):
+    """Sparse ICP written for a single object."""
+    rotation, translation = np.eye(source.shape[1]), np.zeros(source.shape[1])
+    if config.initialization == "centroid":
+        translation = target.mean(axis=0) - source.mean(axis=0)
+    moved = source + translation
+    for _ in range(config.max_iterations):
+        pairs = moved[cKDTree(moved).query(target)[1]]
+        multipliers, fitted = np.zeros_like(pairs), pairs
+        for _ in range(config.admm_iterations):
+            slack = shrink(fitted - target + multipliers, config.p, config.penalty)
+            goal = target + slack - multipliers
+            center, goal_center = pairs.mean(axis=0), goal.mean(axis=0)
+            u, _, vt = np.linalg.svd((pairs - center).T @ (goal - goal_center))
+            signs = np.eye(len(vt))
+            signs[-1, -1] = np.sign(np.linalg.det(vt.T @ u.T))
+            turn = vt.T @ signs @ u.T
+            shift = goal_center - turn @ center
+            fitted = pairs @ turn.T + shift
+            multipliers = multipliers + fitted - target - slack
+        rotation, translation = turn @ rotation, turn @ translation + shift
+        previous, moved = moved, moved @ turn.T + shift
+        if np.linalg.norm(moved - previous, axis=1).max() < config.tolerance:
+            break
+    return RigidTransform(rotation, translation)
+
+
+@pytest.mark.parametrize("dim", [2, 3])
+@pytest.mark.parametrize("options", [{}, {"p": 0.5, "initialization": "identity"}])
+def test_aligning_many_objects_at_once_gives_exactly_the_same_transforms(config, dim, options):
+    # Objects of a few clusters are sensitive to rounding, so even that has to match.
+    rng = np.random.default_rng(3)
+    icp = replace(config.icp, max_iterations=10, **options)
+    sizes = rng.integers(3, 12, (60, 2))
+    centers = rng.uniform(-30, 30, (60, 1, dim))
+    sources, targets = (
+        [center + rng.normal(0, 0.3, (n, dim)) for n, center in zip(column, centers, strict=True)]
+        for column in sizes.T
+    )
+    together = sparse_icp(sources, targets, icp)
+    for source, target, result in zip(sources, targets, together, strict=True):
+        expected = align_one_object(source, target, icp)
+        np.testing.assert_array_equal(result.rotation, expected.rotation)
+        np.testing.assert_array_equal(result.translation, expected.translation)
+    assert sparse_icp([], [], icp) == []
 
 
 def test_displacement_does_not_depend_on_the_world_origin(config):
@@ -106,7 +161,7 @@ def test_displacement_does_not_depend_on_the_world_origin(config):
     results = []
     for origin in ([0.0, 0.0], [100.0, 50.0]):
         moved = points + origin
-        transform = sparse_icp(moved, truth.apply(points) + origin, config.icp)
+        transform = sparse_icp([moved], [truth.apply(points) + origin], config.icp)[0]
         results.append((transform.displacement(moved.mean(axis=0)), transform.translation))
     np.testing.assert_allclose(results[0][0], results[1][0], atol=1e-6)
     assert np.linalg.norm(results[0][1] - results[1][1]) > 1
@@ -128,7 +183,7 @@ def test_estimate_motion_handles_moving_static_and_vanishing_objects(config):
 
 def test_invalid_inputs_are_rejected(config):
     with pytest.raises(ValueError, match="non-empty"):
-        sparse_icp(np.empty((0, 2)), np.zeros((1, 2)), config.icp)
+        sparse_icp([np.empty((0, 2))], [np.zeros((1, 2))], config.icp)
     with pytest.raises(ValueError, match="p must be"):
         replace(config.icp, p=1.5)
     with pytest.raises(ValueError, match="initialization"):
