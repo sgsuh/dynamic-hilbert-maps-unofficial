@@ -1717,3 +1717,124 @@ False positives per seed (mean), blur / left behind / displaced:
 | `path_stop` | 756 / 165 / 197 | 757 / 292 / 218 | 630 / 281 / 254 | 577 / 321 / 364 | 430 / 340 / 341 | 384 / 332 / 303 |
 
 The scripts were one-off and are not in the repository.
+
+## Where do the velocity errors of the method come from?
+
+A diagnosis, not a change of the method. **The protocol below was written before any of
+these errors were computed.** It uses drives 0005 (18 runs) and 0017 (12 runs) with the
+options on, and seeds 0 to 2. No occupancy is scored. 0018 and 0060 are left out again.
+
+**Question:** which stage makes the estimated velocity of a labelled moving object wrong at
+the last training scan: segmentation and matching, alignment (ICP), or the Kalman filter?
+
+The reference is the velocity `smooth` of the
+[previous section](#why-does-a-constant-label-velocity-fall-short-of-the-label-path). The
+error is the length of the difference of the planar velocities in m/s. Correct values are
+put in stage by stage, always with the ICP and the filter of the method:
+
+| Name | Clusters and matching | Motion between scans | Filter |
+|---|---|---|---|
+| `method` | of the method | ICP | unchanged |
+| `label_match` | occupied clusters in the label box, grown by 0.1 m | ICP | unchanged |
+| `label_motion` | - | from the smooth label path | unchanged |
+| `label_motion_warm` | - | from the smooth label path | starts at the first measurement |
+
+- Every object labelled at `t* = 0` counts once per run: 39 in 0005 and 16 in 0017 per seed.
+- `method` takes the velocity of the segment with the most clusters in the box in the last
+  scan. Objects without such a segment, or without any pair of scans to measure, are counted
+  separately and left out of all four.
+- Pairs of scans without a label or without clusters in the box give no measurement, and the
+  filter only predicts. The filter starts at the first scan with clusters in the box.
+
+With `E` the mean error over the objects, averaged over seeds, the shares are:
+
+- Segmentation and matching: `E(method) - E(label_match)`
+- Alignment, including changes of the visible surface: `E(label_match) - E(label_motion)`
+- Start of the filter at rest: `E(label_motion) - E(label_motion_warm)`
+- Lag of the filter: `E(label_motion_warm)`
+
+Criteria:
+
+- A stage with at least 0.5 of `E(method)` on both drives is called the main reason. Otherwise
+  the drives are described separately. The threshold is an arbitrary choice.
+- Medians and the share of objects above 1 m/s are given as well, since a few large errors can
+  dominate the mean. If they lead to another conclusion, this is stated.
+- Errors are also given by class, by the number of measurements, and as signed means along
+  and across the direction of motion.
+- The results are only used if applying the filter to the recorded measurements gives
+  exactly the velocities stored in the map, and if the shares add up to `E(method)`.
+
+Known from the filter equations alone: objects start at rest, so with exact measurements the
+filter reaches only 50 %, 80 %, 92.3 %, and 97.1 % of the true velocity after 1 to 4 of them. The
+values are the same with the noise of the paper. Five scans give four measurements.
+
+The reference is an estimate that uses four future labels, and the box may contain clusters
+of nearby structure. There are few objects, and the same ones appear in several runs.
+
+### Results of the velocity errors
+
+All 90 runs finished. Replaying the filter gives exactly the velocities in the map, and the
+shares add up. All 165 objects (39 and 16 per seed) had a velocity and at least one
+measurement.
+
+**No stage reaches half of the error on both drives, so there is no common main reason.** In
+0017 the largest share is the start of the filter at rest (0.480), in 0005 segmentation and
+matching (0.381).
+
+- **The estimated speeds are too low.** The mean error along the direction of motion is
+  negative for every class on both drives, for example -0.64 m/s for the cars in 0017.
+- **The start at rest costs more than expected from the equations alone** in 0017: 0.43 m/s,
+  against 0.32 m/s for four exact measurements at 10.8 m/s. One car has only three pairs
+  of scans with a label.
+- **In 0005 the segmentation share comes from tracks that were lost.** In 11 of 117 cases the
+  track had received only one or two measurements, all for the van in four of the runs. They
+  make up 90 % of that share.
+  A new track starts at rest again, so its velocity is far too low. Without such cases,
+  `method` and `label_match` are almost equal (0.33 and 0.31 m/s). This was not planned in the
+  protocol.
+- The median leads to another conclusion in 0005: there the lag is the largest part (0.11 of
+  0.28 m/s), and segmentation is small. In 0017 the start at rest remains the largest part.
+- With exact motion and a filter that does not start at rest, 0.11 and 0.09 m/s remain.
+
+The start at rest thus acts on both drives: directly in 0017, and through lost tracks in
+0005. How much a better start would improve the occupancy predictions was not tested.
+
+Shares of the mean error (range of the seeds):
+
+| | 0005, m/s | 0005, share | 0017, m/s | 0017, share |
+|---|---|---|---|---|
+| `E(method)` | 0.49 | 1 | 0.89 | 1 |
+| Segmentation and matching | 0.19 | 0.381 (0.334 to 0.413) | 0.18 | 0.199 (0.186 to 0.208) |
+| Alignment | 0.11 | 0.230 (0.203 to 0.256) | 0.20 | 0.224 (0.193 to 0.260) |
+| Start at rest | 0.08 | 0.163 (0.157 to 0.172) | 0.43 | 0.480 (0.447 to 0.498) |
+| Lag | 0.11 | 0.225 (0.217 to 0.238) | 0.09 | 0.097 (0.090 to 0.101) |
+
+Error in m/s, mean / median / share above 1 m/s, means over seeds:
+
+| | 0005 | 0017 |
+|---|---|---|
+| `method` | 0.49 / 0.28 / 0.10 | 0.89 / 0.65 / 0.25 |
+| `label_match` | 0.30 / 0.25 / 0.01 | 0.72 / 0.55 / 0.21 |
+| `label_motion` | 0.19 / 0.18 / 0.00 | 0.52 / 0.38 / 0.12 |
+| `label_motion_warm` | 0.11 / 0.11 / 0.00 | 0.09 / 0.07 / 0.00 |
+
+By class, all seeds; mean / median error (signed mean along, across):
+
+| | Cases | Speed | `method` | `label_match` | `label_motion` | `label_motion_warm` |
+|---|---|---|---|---|---|---|
+| 0005, Car | 3 | 3.1 | 0.56 / 0.58 (-0.33, -0.45) | 0.42 / 0.44 (-0.22, -0.35) | 0.07 / 0.07 (-0.07, -0.01) | 0.20 / 0.20 (+0.20, -0.02) |
+| 0005, Cyclist | 54 | 4.8 | 0.23 / 0.22 (-0.11, -0.01) | 0.23 / 0.22 (-0.12, -0.01) | 0.17 / 0.18 (-0.14, -0.00) | 0.10 / 0.10 (-0.00, -0.00) |
+| 0005, Pedestrian | 6 | 1.1 | 0.34 / 0.37 (-0.26, -0.07) | 0.16 / 0.14 (-0.07, -0.09) | 0.16 / 0.16 (-0.11, +0.04) | 0.07 / 0.07 (+0.00, +0.04) |
+| 0005, Van | 54 | 6.0 | 0.76 / 0.54 (-0.60, +0.04) | 0.39 / 0.34 (-0.19, +0.08) | 0.22 / 0.18 (-0.19, -0.00) | 0.12 / 0.11 (-0.02, -0.00) |
+| 0017, Car | 48 | 10.8 | 0.89 / 0.65 (-0.64, +0.09) | 0.72 / 0.55 (-0.56, +0.07) | 0.52 / 0.38 (-0.51, +0.02) | 0.09 / 0.07 (-0.06, +0.02) |
+
+By number of measurements of the method, same columns:
+
+| | Cases | Speed | `method` | `label_match` | `label_motion` | `label_motion_warm` |
+|---|---|---|---|---|---|---|
+| 0005, 1 | 3 | 7.6 | 3.60 / 3.62 (-3.59, -0.20) | 0.29 / 0.31 (+0.16, +0.24) | 0.17 / 0.17 (-0.13, -0.12) | 0.17 / 0.17 (+0.10, -0.13) |
+| 0005, 2 | 8 | 7.4 | 1.39 / 1.36 (-1.37, -0.12) | 0.19 / 0.20 (-0.12, -0.04) | 0.27 / 0.32 (-0.26, -0.04) | 0.12 / 0.13 (-0.05, -0.04) |
+| 0005, 4 | 106 | 4.9 | 0.33 / 0.27 (-0.18, +0.01) | 0.31 / 0.25 (-0.16, +0.02) | 0.18 / 0.17 (-0.16, +0.01) | 0.11 / 0.11 (-0.01, +0.01) |
+| 0017, 4 | 48 | 10.8 | 0.89 / 0.65 (-0.64, +0.09) | 0.72 / 0.55 (-0.56, +0.07) | 0.52 / 0.38 (-0.51, +0.02) | 0.09 / 0.07 (-0.06, +0.02) |
+
+The scripts were one-off and are not in the repository.
