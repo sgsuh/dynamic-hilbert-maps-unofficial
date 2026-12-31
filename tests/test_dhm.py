@@ -15,9 +15,14 @@ CONFIGS = Path(__file__).resolve().parents[1] / "configs"
 DT = 0.1
 
 
-def make_map(noise=None, **overrides):
+def make_map(noise=None, initial_velocity="rest", **overrides):
     motion = MotionConfig.from_yaml(CONFIGS / "motion.yaml")
-    model = replace(motion.motion_model, process_noise=noise, observation_noise=noise)
+    model = replace(
+        motion.motion_model,
+        process_noise=noise,
+        observation_noise=noise,
+        initial_velocity=initial_velocity,
+    )
     return DynamicHilbertMap(
         StaticMapConfig.from_yaml(CONFIGS / "static_map.yaml"),
         # The default link distance would split the test object into several.
@@ -69,6 +74,19 @@ def test_moving_object_keeps_its_track_and_is_predicted_ahead():
     np.testing.assert_allclose(shift[own], np.tile(velocity, (own.sum(), 1)), atol=1e-9)
     np.testing.assert_array_equal(shift[static], 0)
     np.testing.assert_array_equal(future.weights[static], state.weights[static])
+
+
+def test_new_object_can_start_at_its_first_measured_velocity():
+    speeds = {}
+    for option in ("rest", "measured"):
+        dynamic, rng = make_map(noise=1e-3, initial_velocity=option), np.random.default_rng(1)
+        dynamic.update(*frame(0.0, visible=False), DT, rng)
+        for x in (0.0, 0.2):
+            dynamic.update(*frame(x), DT, rng)
+        (model,) = dynamic.accumulated.models.values()
+        speeds[option] = model.state[3]
+    assert speeds["measured"] == pytest.approx(2, abs=0.25)
+    assert speeds["rest"] == pytest.approx(speeds["measured"] / 2)
 
 
 def test_forecast_spreads_and_fades_objects_without_changing_the_map():
