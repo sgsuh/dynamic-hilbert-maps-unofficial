@@ -1216,3 +1216,158 @@ Free test points predicted as occupied, per seed (mean):
   [earlier diagnosis](#causes-of-the-decline) with label velocities.
 
 The scripts were one-off and are not in the repository.
+
+## Does spreading by `P` cause the decline?
+
+A diagnosis, not a change of the method. **The protocol below was written before any of
+these scores were computed.** Data and scoring are those of the
+[previous section](#why-predictions-get-worse-with-the-horizon): drives 0005 and 0017,
+seeds 0 to 2, near moving objects. 0018 and 0060 are left out again.
+
+**Hypothesis:** the score drops because `P` grows while predicting, which spreads the
+predicted occupancy.
+
+`P` widens the kernels and also makes the weights decay, so each is stopped separately.
+All settings use the same trained map and move the objects in the same way:
+
+| Name | `P` in the kernels | Weights |
+|---|---|---|
+| `full` | grows at every step | decay at every step |
+| `no_spread` | kept from the last training scan | decay at every step |
+| `no_fade` | grows at every step | kept from the last training scan |
+| `neither` | kept | kept |
+
+Each is computed with the estimated velocities and, as a diagnosis that uses the labels,
+with the label velocities and all other objects at rest.
+
+From the Kalman equations alone, the standard deviation of the position in `P` grows
+from 0.063 m at `t* = 0` to 0.133 m at 10 for an object observed in all five scans. Every
+hinge already has at least 0.1 m.
+
+Criteria:
+
+- With `D = F(0) - F(10)` from means over the seeds, spreading explains the share
+  `1 - D(no_spread) / D(full)`, with the estimated velocities. It is called a main cause if the
+  share is at least 0.5 on both drives, and a minor one if it is below 0.2 on both. Otherwise
+  the drives are described separately. The thresholds are arbitrary choices.
+- The same share is given for `no_fade` and `neither`.
+- "Displaced" false positives are also divided by their distance to the closest actual
+  return of the scored scan: 0.25 to 0.5 m, 0.5 to 1 m, and above 1 m. Close ones point to
+  spreading or small position errors, distant ones to large errors or wrong objects.
+- The results are only used if the counts of `full` are identical to those of the previous
+  section, for both kinds of velocities, and all four settings agree at `t* = 0`.
+
+The `P` accumulated during training and the minimum width are not changed, so only the
+growth while predicting is tested.
+
+### Results of the spreading test
+
+All 90 runs finished. For both kinds of velocities, `full` has exactly the counts of the
+previous section, and the four settings agree at `t* = 0`.
+
+**Spreading while predicting is a minor cause** by the criterion above: it explains 0.032
+of the decline in 0005 and -0.137 in 0017. In 0017 the score is lower without it.
+
+- Stopping the spreading makes fewer points occupied. This raises the precision and lowers
+  the recall at `t* = 10` on both drives; the gain is slightly larger in 0005 and the loss in
+  0017.
+- Stopping the decay does the opposite. It helps in 0017 (0.353 against 0.299 at
+  `t* = 10`) and hurts in 0005 (0.256 against 0.277). Stopping both explains 0.006 and 0.043
+  of the decline.
+- `P` thus mostly trades precision against recall. No setting explains more
+  than about 0.2 of the decline, with either kind of velocities.
+- Stopping the spreading does remove 34 % (0005) and 42 % (0017) of the displaced false
+  positives at `t* = 10`, but the recall lost with it cancels most or all of the gain.
+- **Most displaced false positives are far from any surface.** At `t* = 10` with `full`,
+  68 % of them in 0005 and 82 % in 0017 are more than 0.5 m from any actual return (22 %
+  and 57 % more than 1 m); with the label velocities it is still 60 % and 59 %. This
+  suggests occupancy in the wrong place, which spreading then enlarges. Which objects it
+  belongs to was not examined.
+- The better score of `no_fade` in 0017 is no reason to change the method: it does not
+  hold on both drives, and both were used for development.
+
+Share of the decline explained, from means over the seeds (range of the seeds):
+
+| | 0005, estimated | 0005, label | 0017, estimated | 0017, label |
+|---|---|---|---|---|
+| Decline of `full` | 0.438 | 0.386 | 0.483 | 0.352 |
+| `no_spread` | +0.032 (+0.026 to +0.040) | +0.069 (+0.066 to +0.075) | -0.137 (-0.169 to -0.112) | -0.170 (-0.177 to -0.161) |
+| `no_fade` | -0.047 (-0.055 to -0.042) | -0.083 (-0.087 to -0.078) | +0.113 (+0.095 to +0.129) | +0.200 (+0.187 to +0.207) |
+| `neither` | +0.006 (+0.002 to +0.011) | -0.001 (-0.005 to +0.003) | +0.043 (+0.040 to +0.049) | +0.151 (+0.145 to +0.161) |
+
+F-measure, means over the seeds:
+
+| t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **0005, estimated velocities** | | | | | | |
+| `full` | 0.715 | 0.682 | 0.600 | 0.494 | 0.338 | 0.277 |
+| `no_spread` | 0.715 | 0.691 | 0.618 | 0.509 | 0.353 | 0.291 |
+| `no_fade` | 0.715 | 0.673 | 0.587 | 0.485 | 0.331 | 0.256 |
+| `neither` | 0.715 | 0.682 | 0.610 | 0.508 | 0.350 | 0.279 |
+| **0005, label velocities** | | | | | | |
+| `full` | 0.715 | 0.687 | 0.613 | 0.524 | 0.387 | 0.328 |
+| `no_spread` | 0.715 | 0.697 | 0.637 | 0.547 | 0.407 | 0.355 |
+| `no_fade` | 0.715 | 0.677 | 0.598 | 0.513 | 0.373 | 0.296 |
+| `neither` | 0.715 | 0.688 | 0.624 | 0.541 | 0.397 | 0.328 |
+| **0017, estimated velocities** | | | | | | |
+| `full` | 0.781 | 0.740 | 0.678 | 0.567 | 0.387 | 0.299 |
+| `no_spread` | 0.781 | 0.745 | 0.684 | 0.557 | 0.328 | 0.232 |
+| `no_fade` | 0.781 | 0.734 | 0.670 | 0.558 | 0.416 | 0.353 |
+| `neither` | 0.781 | 0.740 | 0.679 | 0.569 | 0.401 | 0.320 |
+| **0017, label velocities** | | | | | | |
+| `full` | 0.781 | 0.742 | 0.722 | 0.622 | 0.517 | 0.429 |
+| `no_spread` | 0.781 | 0.748 | 0.730 | 0.614 | 0.463 | 0.370 |
+| `no_fade` | 0.781 | 0.736 | 0.715 | 0.626 | 0.562 | 0.500 |
+| `neither` | 0.781 | 0.742 | 0.725 | 0.631 | 0.555 | 0.483 |
+
+Precision / recall, means over the seeds:
+
+| t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **0005, estimated velocities** | | | | | | |
+| `full` | 0.558 / 0.994 | 0.522 / 0.984 | 0.452 / 0.894 | 0.369 / 0.746 | 0.249 / 0.528 | 0.203 / 0.436 |
+| `no_spread` | 0.558 / 0.994 | 0.533 / 0.984 | 0.479 / 0.871 | 0.401 / 0.696 | 0.286 / 0.460 | 0.242 / 0.364 |
+| `no_fade` | 0.558 / 0.994 | 0.510 / 0.988 | 0.430 / 0.925 | 0.346 / 0.811 | 0.225 / 0.626 | 0.170 / 0.522 |
+| `neither` | 0.558 / 0.994 | 0.522 / 0.985 | 0.460 / 0.906 | 0.381 / 0.763 | 0.260 / 0.537 | 0.206 / 0.435 |
+| **0005, label velocities** | | | | | | |
+| `full` | 0.558 / 0.994 | 0.527 / 0.986 | 0.467 / 0.893 | 0.398 / 0.766 | 0.298 / 0.555 | 0.254 / 0.464 |
+| `no_spread` | 0.558 / 0.994 | 0.539 / 0.984 | 0.500 / 0.877 | 0.441 / 0.718 | 0.352 / 0.483 | 0.319 / 0.401 |
+| `no_fade` | 0.558 / 0.994 | 0.515 / 0.989 | 0.443 / 0.920 | 0.372 / 0.827 | 0.262 / 0.650 | 0.204 / 0.538 |
+| `neither` | 0.558 / 0.994 | 0.527 / 0.988 | 0.476 / 0.905 | 0.413 / 0.784 | 0.308 / 0.560 | 0.255 / 0.458 |
+| **0017, estimated velocities** | | | | | | |
+| `full` | 0.643 / 0.996 | 0.611 / 0.938 | 0.594 / 0.790 | 0.517 / 0.627 | 0.397 / 0.377 | 0.342 / 0.265 |
+| `no_spread` | 0.643 / 0.996 | 0.620 / 0.933 | 0.618 / 0.766 | 0.545 / 0.570 | 0.402 / 0.278 | 0.350 / 0.174 |
+| `no_fade` | 0.643 / 0.996 | 0.600 / 0.943 | 0.567 / 0.818 | 0.469 / 0.689 | 0.352 / 0.510 | 0.299 / 0.433 |
+| `neither` | 0.643 / 0.996 | 0.611 / 0.938 | 0.590 / 0.800 | 0.504 / 0.653 | 0.382 / 0.422 | 0.322 / 0.317 |
+| **0017, label velocities** | | | | | | |
+| `full` | 0.643 / 0.996 | 0.610 / 0.947 | 0.629 / 0.848 | 0.554 / 0.709 | 0.513 / 0.521 | 0.459 / 0.403 |
+| `no_spread` | 0.643 / 0.996 | 0.620 / 0.944 | 0.654 / 0.826 | 0.581 / 0.652 | 0.530 / 0.411 | 0.482 / 0.300 |
+| `no_fade` | 0.643 / 0.996 | 0.600 / 0.950 | 0.603 / 0.878 | 0.521 / 0.784 | 0.474 / 0.691 | 0.427 / 0.602 |
+| `neither` | 0.643 / 0.996 | 0.610 / 0.947 | 0.627 / 0.861 | 0.550 / 0.739 | 0.515 / 0.601 | 0.471 / 0.495 |
+
+False positives per seed (mean): blur / left behind / displaced by up to 0.5 m / up to 1 m / more:
+
+| t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **0005, estimated velocities** | | | | | | |
+| `full` | 1639 / 294 / 331 / 35 / 3 | 1611 / 565 / 384 / 73 / 25 | 1497 / 355 / 956 / 354 / 61 | 1345 / 325 / 1288 / 715 / 191 | 1040 / 261 / 1457 / 1593 / 539 | 795 / 252 / 1468 / 2138 / 1025 |
+| `no_spread` | 1639 / 294 / 331 / 35 / 3 | 1562 / 530 / 358 / 66 / 24 | 1348 / 312 / 831 / 276 / 48 | 1158 / 265 / 1056 / 519 / 147 | 764 / 200 / 1105 / 1102 / 341 | 520 / 172 / 1001 / 1440 / 629 |
+| `no_fade` | 1639 / 294 / 331 / 35 / 3 | 1699 / 587 / 408 / 77 / 25 | 1727 / 389 / 1087 / 373 / 63 | 1681 / 381 / 1588 / 793 / 204 | 1555 / 356 / 2104 / 2011 / 602 | 1476 / 401 / 2371 / 2973 / 1214 |
+| `neither` | 1639 / 294 / 331 / 35 / 3 | 1637 / 552 / 377 / 68 / 24 | 1569 / 340 / 910 / 293 / 51 | 1443 / 306 / 1273 / 569 / 156 | 1175 / 252 / 1514 / 1377 / 371 | 980 / 265 / 1577 / 2000 / 732 |
+| **0005, label velocities** | | | | | | |
+| `full` | 1639 / 294 / 331 / 35 / 3 | 1632 / 506 / 385 / 70 / 15 | 1556 / 295 / 906 / 252 / 22 | 1470 / 285 / 1241 / 468 / 36 | 1084 / 279 / 1406 / 1134 / 109 | 872 / 302 / 1330 / 1654 / 354 |
+| `no_spread` | 1639 / 294 / 331 / 35 / 3 | 1574 / 472 / 354 / 63 / 14 | 1410 / 250 / 753 / 180 / 19 | 1248 / 223 / 962 / 290 / 28 | 786 / 208 / 994 / 687 / 52 | 573 / 212 / 862 / 999 / 189 |
+| `no_fade` | 1639 / 294 / 331 / 35 / 3 | 1725 / 524 / 407 / 72 / 15 | 1780 / 328 / 1040 / 273 / 23 | 1788 / 347 / 1523 / 531 / 36 | 1524 / 460 / 1960 / 1549 / 124 | 1460 / 619 / 2015 / 2362 / 488 |
+| `neither` | 1639 / 294 / 331 / 35 / 3 | 1660 / 493 / 375 / 65 / 14 | 1614 / 279 / 859 / 192 / 20 | 1564 / 276 / 1184 / 326 / 28 | 1161 / 322 / 1388 / 926 / 59 | 983 / 403 / 1314 / 1473 / 248 |
+| **0017, estimated velocities** | | | | | | |
+| `full` | 756 / 165 / 168 / 20 / 8 | 709 / 322 / 175 / 39 / 16 | 523 / 391 / 236 / 76 / 51 | 410 / 257 / 302 / 194 / 191 | 208 / 163 / 193 / 240 / 439 | 163 / 121 / 154 / 221 / 491 |
+| `no_spread` | 756 / 165 / 168 / 20 / 8 | 687 / 309 / 162 / 36 / 15 | 466 / 355 / 192 / 65 / 45 | 344 / 229 / 232 / 151 / 143 | 149 / 154 / 131 / 161 / 301 | 106 / 117 / 87 / 130 / 289 |
+| `no_fade` | 756 / 165 / 168 / 20 / 8 | 738 / 340 / 190 / 42 / 17 | 595 / 437 / 292 / 94 / 62 | 535 / 312 / 417 / 276 / 260 | 331 / 181 / 340 / 405 / 782 | 277 / 144 / 309 / 439 / 1127 |
+| `neither` | 756 / 165 / 168 / 20 / 8 | 715 / 320 / 175 / 38 / 16 | 543 / 397 / 241 / 79 / 54 | 451 / 275 / 327 / 223 / 211 | 245 / 167 / 234 / 288 / 549 | 203 / 129 / 199 / 290 / 688 |
+| **0017, label velocities** | | | | | | |
+| `full` | 756 / 165 / 168 / 20 / 8 | 752 / 293 / 186 / 29 / 20 | 587 / 302 / 228 / 34 / 30 | 524 / 321 / 289 / 99 / 90 | 313 / 345 / 205 / 103 / 110 | 292 / 329 / 184 / 140 / 128 |
+| `no_spread` | 756 / 165 / 168 / 20 / 8 | 730 / 276 / 172 / 26 / 20 | 517 / 278 / 191 / 26 / 24 | 431 / 289 / 223 / 77 / 66 | 220 / 299 / 134 / 65 / 74 | 204 / 261 / 112 / 76 / 76 |
+| `no_fade` | 756 / 165 / 168 / 20 / 8 | 782 / 303 / 201 / 30 / 21 | 671 / 328 / 285 / 45 / 37 | 661 / 349 / 408 / 136 / 111 | 513 / 403 / 376 / 213 / 164 | 467 / 436 / 378 / 309 / 239 |
+| `neither` | 756 / 165 / 168 / 20 / 8 | 761 / 289 / 185 / 27 / 20 | 612 / 302 / 235 / 36 / 28 | 572 / 320 / 313 / 110 / 82 | 389 / 345 / 254 / 137 / 106 | 354 / 335 / 246 / 192 / 129 |
+
+The scripts were one-off and are not in the repository.
