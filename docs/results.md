@@ -1105,3 +1105,114 @@ F-measure over the whole scene, means over three seeds:
 | `no_decay` | 0.859 | 0.880 | 0.867 | 0.774 | 0.450 | 0.308 |
 | `no_density` | 0.857 | 0.854 | 0.847 | 0.843 | 0.834 | 0.825 |
 | `no_grouped` | 0.828 | 0.786 | 0.730 | 0.692 | 0.646 | 0.631 |
+
+## Why predictions get worse with the horizon
+
+A diagnosis, not a change of the method. **The protocol below was written before any of
+these scores were computed.** Only the drives on which the options were developed are
+used: 0005 (interval 8, 18 runs) and 0017 (4, 12 runs), with seeds 0 to 2, near moving
+objects. 0018 and 0060 are left out, so that they stay independent.
+
+**Hypothesis:** the score drops because surfaces appear that were not visible in the five
+training scans.
+
+Two conditions use the same trained maps. `full` has all five options on. `label` replaces
+the velocity of every moving object by that of its label just before predicting, and stops
+all other objects. It uses the labels, so it is not a result of the method.
+
+Occupied test points are divided into two groups:
+
+- Points in the box of a moving label, grown by 0.1 m, are compared in the coordinates of
+  that object, all others (background) in world coordinates. Training returns in moving
+  boxes do not count for the background.
+- A point is **seen** if a training return of the five scans lies within `r_c` = 0.25 m,
+  otherwise **unseen**. At `t* = 0`, this holds for at least 0.999 of the points on objects,
+  and for 0.996 (0005) and 0.952 (0017, only 62 points) of the background; no scores were
+  computed for this check. The analysis is repeated with 0.5 m.
+
+Free test points predicted as occupied are divided by the first rule that applies:
+
+1. **Blur:** within 0.25 m of an actual return of the scored scan.
+2. **Left behind:** within 0.25 m of a return of the five training scans, in the world.
+3. **Displaced:** all others, by wrong motion or by spreading.
+
+Criteria:
+
+- `D` is `F(0) - F(10)`, and `D_seen` the same after removing the unseen points at every
+  `t*`. The hypothesis explains the share `1 - D_seen / D`, from means over the seeds.
+- With `full`, unseen surfaces are called a main cause if the share is at least 0.5 on
+  both drives, and a minor one if it is below 0.2 on both. Otherwise the drives are
+  described separately. Both thresholds are arbitrary choices.
+- The results are only used if `full` reproduces the scores of the
+  [option comparison](#effect-of-each-option) to three decimals and the groups add up to
+  the total.
+
+The hypothesis only explains missed points directly. Precision at `t* = 10` is also low
+(0.20 in 0005 and 0.34 in 0017). Objects without a label count as background.
+
+### Results of the diagnosis
+
+All 90 runs finished. `full` reproduces precision, recall, and F-measure of the earlier
+logs to three decimals for all six combinations of drive and seed, and the groups add up.
+
+| Radius 0.25 m | 0005, `full` | 0005, `label` | 0017, `full` | 0017, `label` |
+|---|---|---|---|---|
+| Decline `D` | 0.438 | 0.386 | 0.483 | 0.352 |
+| Decline without unseen points `D_seen` | 0.432 | 0.377 | 0.489 | 0.312 |
+| **Share explained** | **0.014** | 0.025 | **-0.012** | 0.114 |
+| Share explained, radius 0.5 m | 0.019 | 0.029 | -0.011 | 0.096 |
+
+**Unseen surfaces are a minor cause** by the criterion above: the share is below 0.2 on
+both drives, for every seed, and with both radii.
+
+Means over the seeds, radius 0.25 m. The recall of unseen points is pooled over seeds:
+
+| t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **0005** | | | | | | |
+| F-measure, `full` | 0.715 | 0.682 | 0.600 | 0.494 | 0.338 | 0.277 |
+| F-measure, `full`, seen points only | 0.714 | 0.682 | 0.600 | 0.497 | 0.339 | 0.283 |
+| Unseen share of occupied points | 0.001 | 0.003 | 0.032 | 0.051 | 0.127 | 0.180 |
+| Recall of seen points, `full` | 0.995 | 0.986 | 0.910 | 0.775 | 0.576 | 0.509 |
+| Recall of unseen points, `full` | 0.750 | 0.400 | 0.428 | 0.213 | 0.196 | 0.104 |
+| F-measure, `label` | 0.715 | 0.687 | 0.613 | 0.524 | 0.387 | 0.328 |
+| **0017** | | | | | | |
+| F-measure, `full` | 0.781 | 0.740 | 0.678 | 0.567 | 0.387 | 0.299 |
+| F-measure, `full`, seen points only | 0.781 | 0.739 | 0.685 | 0.536 | 0.359 | 0.293 |
+| Unseen share of occupied points | 0.001 | 0.042 | 0.076 | 0.241 | 0.257 | 0.265 |
+| Recall of seen points, `full` | 0.996 | 0.951 | 0.825 | 0.648 | 0.388 | 0.290 |
+| Recall of unseen points, `full` | 0.889 | 0.652 | 0.357 | 0.563 | 0.346 | 0.196 |
+| F-measure, `label` | 0.781 | 0.742 | 0.722 | 0.622 | 0.517 | 0.429 |
+
+Free test points predicted as occupied, per seed (mean):
+
+| t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **0005, `full`**: blur | 1639 | 1611 | 1497 | 1345 | 1040 | 795 |
+| left behind | 294 | 565 | 355 | 325 | 261 | 252 |
+| displaced | 369 | 482 | 1371 | 2193 | 3589 | 4632 |
+| **0005, `label`**: displaced | 369 | 470 | 1180 | 1745 | 2649 | 3337 |
+| **0017, `full`**: blur | 756 | 709 | 523 | 410 | 208 | 163 |
+| left behind | 165 | 322 | 391 | 257 | 163 | 121 |
+| displaced | 197 | 231 | 363 | 687 | 872 | 865 |
+| **0017, `label`**: displaced | 197 | 235 | 293 | 477 | 418 | 453 |
+
+- Unseen points do become common, 18 % and 27 % of the occupied points at `t* = 10`, and
+  are missed more often. But seen surfaces are lost as well: their recall falls to 0.51
+  and 0.29. Removing the unseen points therefore hardly changes the decline.
+- **The false positives shift from blur to displaced occupancy**, which grows by a factor
+  of 13 in 0005 and 4 in 0017, and is 82 % and 75 % of all false positives at `t* = 10`.
+- With the label velocities and everything else at rest, displaced points at `t* = 10`
+  fall by 28 % in 0005 and 48 % in 0017. Many remain, mostly in 0005. This group does
+  not separate a wrong position from spreading by the growing `P`, so spreading is a
+  possible reason that was not tested.
+- Not planned in the protocol: with the precision of `t* = 0` but the recall of `t* = 10`,
+  the F-measure would be 0.489 in 0005 and 0.375 in 0017; the other way round 0.337
+  and 0.509. The loss of precision weighs more in 0005, that of recall in 0017.
+- In 0017 all but one of the background points from `t* = 3` on are unseen (seed 0). They
+  may belong to vehicles without a label; this was not checked.
+- `label` is a new implementation (a track follows a label if at least half of its
+  hinges lie in the box) on top of `grouped`, so its scores differ from the
+  [earlier diagnosis](#causes-of-the-decline) with label velocities.
+
+The scripts were one-off and are not in the repository.
