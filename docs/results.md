@@ -961,3 +961,147 @@ F-measure over the whole scene:
   `t*`, summed over all runs (12,460 to 15,657 in 0018), and three moving objects. Its
   scores are therefore much less certain than the spread over seeds suggests.
 - The options were tested together. This does not show which of them matter.
+
+## Effect of each option
+
+So far the five options were only tested together on all four drives. Here each one is
+set back to the value of the paper while the others stay on. **The protocol below was
+written before any of these scores were computed**, except for "full" on 0018 and 0060,
+which is taken from [above](#independent-check-on-drives-0018-and-0060).
+
+| Name | Option left out | Value used instead |
+|---|---|---|
+| `full` | none | - |
+| `no_link` | `--link-ratio 2` | `r_c` |
+| `no_noise` | `--noise 0.001` | `Q = R = r_c I` |
+| `no_decay` | `--weight-decay incremental` | `paper` |
+| `no_density` | `--density-check same_class` | `all` |
+| `no_grouped` | `--matching grouped` | `closest` |
+
+- Drives and intervals of starting scans: 0005 (8, 18 runs), 0017 (4, 12 runs), 0018
+  (8, 29 runs), 0060 (4, 16 runs). Seeds 0, 1, and 2, near moving objects and over the
+  whole scene. Everything else is as before.
+- The main measure is the F-measure at `t* = 10`, separately for the two areas. The other
+  `t*` are reported as well.
+- Differences to `full` are taken for the same drive and seed. An effect is called
+  consistent only if its sign is the same for all four drives and all three seeds.
+- If `no_noise` and `no_decay` are both within 0.01 of `full` (mean over seeds, every
+  drive), a setting without both is added, since each might replace the other. The
+  threshold is an arbitrary choice.
+- Leaving out one option at a time does not show how the options interact.
+
+### Results of leaving out options
+
+All 66 evaluations finished. Change of the F-measure at `t* = 10` when an option is left
+out (setting minus `full`), means over three seeds:
+
+| | 0005 | 0017 | 0018 | 0060 | Consistent |
+|---|---|---|---|---|---|
+| **Near moving objects** | | | | | |
+| `no_link` | -0.041 | -0.120 | -0.054 | -0.118 | yes |
+| `no_noise` | -0.190 | -0.169 | -0.220 | -0.434 | yes |
+| `no_decay` | -0.117 | -0.294 | -0.293 | -0.482 | yes |
+| `no_density` | -0.001 | -0.011 | -0.010 | -0.013 | no |
+| `no_grouped` | -0.039 | -0.090 | -0.013 | -0.045 | yes |
+| **Whole scene** | | | | | |
+| `no_link` | -0.030 | -0.058 | -0.063 | -0.014 | yes |
+| `no_noise` | -0.377 | -0.392 | -0.389 | -0.405 | yes |
+| `no_decay` | -0.358 | -0.390 | -0.324 | -0.516 | yes |
+| `no_density` | +0.001 | +0.001 | +0.000 | +0.001 | no |
+| `no_grouped` | -0.085 | -0.081 | -0.085 | -0.193 | yes |
+
+- **Four of the five options have a consistent effect**: the smaller noise, the
+  incremental decay, the link distance of `2 r_c`, and the grouped matching. Leaving out
+  any of them lowers the score at `t* = 10` on every drive, in both areas, and for every
+  seed.
+- **The noise and the decay matter most.** Without either one, DHM falls below HM over
+  the whole scene at `t* = 10` on all four drives. The setting without both was not
+  added, because neither is close to `full`.
+- The noise matters at every `t*`, already at 0: with `Q = R = r_c I` the precision
+  is low, 0.09 to 0.28 over the whole scene at `t* = 10` against 0.47 to 0.74.
+- The decay matters at long horizons only. **At short ones the decay of the paper is
+  better over the whole scene**: at `t* = 1` by 0.023 to 0.032, on every drive and for
+  every seed. From `t* = 5` on it is worse everywhere, because the recall drops.
+- Without the grouped matching, DHM also falls below HM over the whole scene at `t* = 10`
+  on all four drives. The link distance has a smaller effect there (0.014 to 0.063).
+- **`same_class` makes almost no difference.** At `t* = 10` leaving it out changes the
+  mean by at most 0.013 near moving objects and 0.001 over the whole scene, without a
+  consistent sign.
+- The size of the effects is that of leaving one option out while the others are on. It
+  does not add up over options, and says nothing about an option used alone.
+- No default was changed. If options are changed because of this section, 0018 and
+  0060 are no longer independent test data for them.
+
+F-measure near moving objects, means over three seeds:
+
+| t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **0005** | | | | | | |
+| HM | 0.659 | 0.446 | 0.180 | 0.128 | 0.081 | 0.071 |
+| `full` | 0.715 | 0.682 | 0.600 | 0.494 | 0.338 | 0.277 |
+| `no_link` | 0.705 | 0.656 | 0.544 | 0.435 | 0.286 | 0.235 |
+| `no_noise` | 0.302 | 0.246 | 0.170 | 0.134 | 0.102 | 0.087 |
+| `no_decay` | 0.718 | 0.715 | 0.525 | 0.353 | 0.201 | 0.159 |
+| `no_density` | 0.714 | 0.682 | 0.599 | 0.492 | 0.337 | 0.276 |
+| `no_grouped` | 0.710 | 0.663 | 0.561 | 0.435 | 0.291 | 0.237 |
+| **0017** | | | | | | |
+| HM | 0.714 | 0.477 | 0.079 | 0.000 | 0.000 | 0.000 |
+| `full` | 0.781 | 0.740 | 0.678 | 0.567 | 0.387 | 0.299 |
+| `no_link` | 0.770 | 0.689 | 0.581 | 0.457 | 0.277 | 0.179 |
+| `no_noise` | 0.403 | 0.380 | 0.347 | 0.250 | 0.132 | 0.130 |
+| `no_decay` | 0.790 | 0.760 | 0.315 | 0.031 | 0.006 | 0.005 |
+| `no_density` | 0.782 | 0.737 | 0.668 | 0.551 | 0.376 | 0.288 |
+| `no_grouped` | 0.770 | 0.689 | 0.600 | 0.468 | 0.298 | 0.209 |
+| **0018** | | | | | | |
+| HM | 0.838 | 0.580 | 0.282 | 0.129 | 0.071 | 0.120 |
+| `full` | 0.861 | 0.799 | 0.696 | 0.546 | 0.403 | 0.356 |
+| `no_link` | 0.855 | 0.772 | 0.639 | 0.490 | 0.338 | 0.302 |
+| `no_noise` | 0.610 | 0.512 | 0.334 | 0.205 | 0.135 | 0.136 |
+| `no_decay` | 0.862 | 0.777 | 0.339 | 0.074 | 0.025 | 0.063 |
+| `no_density` | 0.860 | 0.790 | 0.679 | 0.526 | 0.388 | 0.346 |
+| `no_grouped` | 0.860 | 0.792 | 0.680 | 0.532 | 0.393 | 0.344 |
+| **0060** | | | | | | |
+| HM | 0.638 | 0.553 | 0.328 | 0.046 | 0.002 | 0.009 |
+| `full` | 0.694 | 0.698 | 0.668 | 0.626 | 0.566 | 0.506 |
+| `no_link` | 0.684 | 0.664 | 0.599 | 0.523 | 0.442 | 0.388 |
+| `no_noise` | 0.257 | 0.245 | 0.195 | 0.126 | 0.090 | 0.072 |
+| `no_decay` | 0.698 | 0.729 | 0.544 | 0.193 | 0.031 | 0.024 |
+| `no_density` | 0.693 | 0.695 | 0.664 | 0.621 | 0.550 | 0.492 |
+| `no_grouped` | 0.690 | 0.687 | 0.610 | 0.535 | 0.509 | 0.461 |
+
+F-measure over the whole scene, means over three seeds:
+
+| t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **0005** | | | | | | |
+| HM | 0.762 | 0.752 | 0.724 | 0.700 | 0.655 | 0.621 |
+| `full` | 0.809 | 0.803 | 0.777 | 0.745 | 0.696 | 0.659 |
+| `no_link` | 0.811 | 0.801 | 0.765 | 0.727 | 0.669 | 0.630 |
+| `no_noise` | 0.413 | 0.405 | 0.374 | 0.345 | 0.306 | 0.282 |
+| `no_decay` | 0.813 | 0.832 | 0.781 | 0.617 | 0.362 | 0.301 |
+| `no_density` | 0.810 | 0.803 | 0.777 | 0.745 | 0.696 | 0.660 |
+| `no_grouped` | 0.793 | 0.758 | 0.703 | 0.661 | 0.609 | 0.574 |
+| **0017** | | | | | | |
+| HM | 0.681 | 0.660 | 0.606 | 0.583 | 0.571 | 0.566 |
+| `full` | 0.743 | 0.741 | 0.725 | 0.699 | 0.642 | 0.604 |
+| `no_link` | 0.734 | 0.725 | 0.692 | 0.654 | 0.587 | 0.546 |
+| `no_noise` | 0.297 | 0.293 | 0.262 | 0.241 | 0.219 | 0.212 |
+| `no_decay` | 0.748 | 0.773 | 0.692 | 0.516 | 0.275 | 0.214 |
+| `no_density` | 0.743 | 0.741 | 0.724 | 0.698 | 0.642 | 0.605 |
+| `no_grouped` | 0.708 | 0.686 | 0.652 | 0.620 | 0.559 | 0.522 |
+| **0018** | | | | | | |
+| HM | 0.689 | 0.642 | 0.569 | 0.518 | 0.488 | 0.486 |
+| `full` | 0.742 | 0.728 | 0.684 | 0.634 | 0.584 | 0.552 |
+| `no_link` | 0.734 | 0.714 | 0.650 | 0.589 | 0.525 | 0.489 |
+| `no_noise` | 0.293 | 0.279 | 0.241 | 0.205 | 0.176 | 0.163 |
+| `no_decay` | 0.747 | 0.751 | 0.630 | 0.452 | 0.272 | 0.228 |
+| `no_density` | 0.742 | 0.727 | 0.681 | 0.631 | 0.582 | 0.552 |
+| `no_grouped` | 0.707 | 0.674 | 0.610 | 0.553 | 0.498 | 0.467 |
+| **0060** | | | | | | |
+| HM | 0.797 | 0.800 | 0.795 | 0.792 | 0.792 | 0.790 |
+| `full` | 0.857 | 0.854 | 0.847 | 0.843 | 0.834 | 0.824 |
+| `no_link` | 0.855 | 0.853 | 0.845 | 0.836 | 0.822 | 0.811 |
+| `no_noise` | 0.425 | 0.427 | 0.422 | 0.422 | 0.421 | 0.420 |
+| `no_decay` | 0.859 | 0.880 | 0.867 | 0.774 | 0.450 | 0.308 |
+| `no_density` | 0.857 | 0.854 | 0.847 | 0.843 | 0.834 | 0.825 |
+| `no_grouped` | 0.828 | 0.786 | 0.730 | 0.692 | 0.646 | 0.631 |
