@@ -1557,3 +1557,163 @@ Displaced false positives of `full` by source and horizon, summed over seeds:
 | free space | 1 | 7 | 6 | 14 | 23 | 12 |
 
 The scripts were one-off and are not in the repository.
+
+## Why does a constant label velocity fall short of the label path?
+
+A diagnosis, not a change of the method. **The protocol below was written before any of
+these scores were computed.** Data and scoring are those of the
+[previous sections](#why-predictions-get-worse-with-the-horizon): drives 0005 and 0017,
+seeds 0 to 2, near moving objects. 0018 and 0060 are left out again.
+
+**Question:** is the velocity at `t* = 0` measured badly (noise), or do speed and heading
+really change afterwards?
+
+Only the labelled objects are moved, as follows; all others are at rest. `P` and the
+weights evolve as in `full`.
+
+| Name | Motion of labelled objects | Labels used |
+|---|---|---|
+| `label` | constant velocity from the last two labels, as before | past |
+| `label_5` | constant velocity from a line fitted to the five training scans | past |
+| `smooth` | constant velocity at `t* = 0` from a quadratic fit to 4 scans before and after | past and future |
+| `smooth_turn` | as `smooth`, turning at the fitted rate with constant speed | past and future |
+| `smooth_acc` | as `smooth`, plus the acceleration of the same fit | past and future |
+| `path_stop` | path of the label, as before | past and future |
+
+- `full` and `rest_stop` (estimated velocity, others at rest) are repeated for comparison.
+- The new settings move and turn the cluster centers about the label box, as `path_stop`
+  does. Headings come from the same fits.
+- Fits use the labels that exist. If only one label of the past exists, the next one is
+  used as well, as for `label`.
+
+Criteria:
+
+- With `D = F(0) - F(10)` from means over the seeds, the gap is
+  `G = D(label) - D(path_stop)`. The share of noise is `(D(label) - D(smooth)) / G`, and that
+  of real changes `(D(smooth) - D(path_stop)) / G`; they add up to 1.
+- The one with at least 0.5 on both drives is called the main reason. If the drives differ,
+  they are described separately. The threshold is an arbitrary choice.
+- What `smooth_turn` and `smooth_acc` recover of the real changes is given as a share of `G`.
+- Past labels alone are only said to help if `label_5` has a smaller decline than `label` on
+  both drives and for every seed.
+- The results are only used if `full`, `label`, `rest_stop`, and `path_stop` have exactly the
+  counts of the previous section and all settings agree at `t* = 0`.
+
+`smooth` is an estimate too, and it sees four future scans, so the share of noise may come out
+too large. The labels are drawn by people and have errors of their own.
+
+Position error after 10 scans, from a check on the labels alone without a map or scores
+(median in m, objects labelled until then):
+
+| | `label` | `label_5` | `smooth` | `smooth_turn` | `smooth_acc` |
+|---|---|---|---|---|---|
+| 0005, van (18 cases) | 0.64 | 0.58 | 0.36 | 0.26 | 0.30 |
+| 0005, cyclist (18) | 0.56 | 0.71 | 0.56 | 0.31 | 0.18 |
+| 0017, cars (11) | 0.50 | 0.29 | 0.19 | 0.25 | 0.21 |
+
+### Results of the velocity analysis
+
+All 90 runs finished. The four repeated settings have exactly the counts of the previous
+section, and all settings agree at `t* = 0`.
+
+**The two drives differ, so there is no common main reason.** In 0005, 0.914 of the gap is due
+to real changes of motion after `t* = 0`. In 0017, noise in the label velocity has the larger
+share, but only just (0.528 against 0.472).
+
+- **In 0005 the constant velocity itself is the limit.** Even with the smoothed velocity,
+  the F-measure at `t* = 10` is 0.347, against 0.547 on the label path. The turn or the
+  acceleration recovers 0.468 or 0.593 of the gap. The two overlap, since a turn is also an
+  acceleration, so they must not be added.
+- In 0017 neither helps clearly (0.057 and -0.045). The cars drive almost straight.
+- **Five past labels do not help on both drives.** `label_5` is better than `label` in 0017 and
+  worse in 0005, for every seed. Averaging over the past reduces noise, but lags behind when
+  the motion changes.
+- Not planned in the protocol: going from the velocities estimated by the method
+  (`rest_stop`) to the smoothed label velocity recovers 0.23 of the difference to the label
+  path at `t* = 10` in 0005, but 0.80 in 0017. Better velocity estimates could thus help the
+  cars of 0017 most, while 0005 would also need a motion model that is not in the paper.
+- `smooth`, `smooth_turn`, and `smooth_acc` see future labels. Their scores are diagnoses,
+  not something a method could reach with past data. The results rest on one van and one
+  cyclist in 0005 and a few cars in 0017.
+
+Shares of the gap `G`, from means over the seeds (range of the seeds):
+
+| | 0005 | 0017 |
+|---|---|---|
+| Gap `G` | 0.218 | 0.104 |
+| **Noise**: `label` to `smooth` | 0.086 (0.081 to 0.093) | 0.528 (0.507 to 0.554) |
+| **Real changes**: `smooth` to `path_stop` | 0.914 (0.907 to 0.919) | 0.472 (0.446 to 0.493) |
+| Turning: `smooth` to `smooth_turn` | 0.468 (0.460 to 0.475) | 0.057 (0.034 to 0.099) |
+| Acceleration: `smooth` to `smooth_acc` | 0.593 (0.584 to 0.601) | -0.045 (-0.073 to -0.008) |
+| Five past labels: `label` to `label_5` | -0.125 (-0.131 to -0.120) | 0.160 (0.147 to 0.177) |
+
+F-measure, means over the seeds:
+
+| t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **0005** | | | | | | |
+| `full` | 0.715 | 0.682 | 0.600 | 0.494 | 0.338 | 0.277 |
+| `rest_stop` | 0.715 | 0.684 | 0.603 | 0.496 | 0.347 | 0.286 |
+| `label` | 0.715 | 0.687 | 0.613 | 0.524 | 0.387 | 0.328 |
+| `label_5` | 0.715 | 0.687 | 0.612 | 0.503 | 0.354 | 0.301 |
+| `smooth` | 0.715 | 0.687 | 0.633 | 0.563 | 0.418 | 0.347 |
+| `smooth_turn` | 0.715 | 0.687 | 0.633 | 0.590 | 0.517 | 0.449 |
+| `smooth_acc` | 0.715 | 0.687 | 0.634 | 0.592 | 0.528 | 0.476 |
+| `path_stop` | 0.715 | 0.690 | 0.637 | 0.600 | 0.562 | 0.547 |
+| **0017** | | | | | | |
+| `full` | 0.781 | 0.740 | 0.678 | 0.567 | 0.387 | 0.299 |
+| `rest_stop` | 0.781 | 0.732 | 0.673 | 0.554 | 0.378 | 0.286 |
+| `label` | 0.781 | 0.742 | 0.722 | 0.622 | 0.517 | 0.429 |
+| `label_5` | 0.781 | 0.745 | 0.736 | 0.654 | 0.534 | 0.446 |
+| `smooth` | 0.781 | 0.745 | 0.744 | 0.666 | 0.576 | 0.484 |
+| `smooth_turn` | 0.781 | 0.745 | 0.743 | 0.668 | 0.596 | 0.490 |
+| `smooth_acc` | 0.781 | 0.744 | 0.742 | 0.668 | 0.570 | 0.479 |
+| `path_stop` | 0.781 | 0.747 | 0.742 | 0.665 | 0.600 | 0.533 |
+
+Precision / recall, means over the seeds:
+
+| t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **0005** | | | | | | |
+| `full` | 0.558 / 0.994 | 0.522 / 0.984 | 0.452 / 0.894 | 0.369 / 0.746 | 0.249 / 0.528 | 0.203 / 0.436 |
+| `rest_stop` | 0.558 / 0.994 | 0.524 / 0.984 | 0.455 / 0.891 | 0.372 / 0.744 | 0.257 / 0.531 | 0.212 / 0.440 |
+| `label` | 0.558 / 0.994 | 0.527 / 0.986 | 0.467 / 0.893 | 0.398 / 0.766 | 0.298 / 0.555 | 0.254 / 0.464 |
+| `label_5` | 0.558 / 0.994 | 0.527 / 0.988 | 0.465 / 0.894 | 0.383 / 0.732 | 0.269 / 0.517 | 0.230 / 0.433 |
+| `smooth` | 0.558 / 0.994 | 0.527 / 0.988 | 0.479 / 0.931 | 0.426 / 0.831 | 0.318 / 0.612 | 0.266 / 0.499 |
+| `smooth_turn` | 0.558 / 0.994 | 0.526 / 0.988 | 0.478 / 0.937 | 0.443 / 0.881 | 0.390 / 0.766 | 0.345 / 0.642 |
+| `smooth_acc` | 0.558 / 0.994 | 0.526 / 0.988 | 0.480 / 0.937 | 0.447 / 0.878 | 0.398 / 0.783 | 0.366 / 0.683 |
+| `path_stop` | 0.558 / 0.994 | 0.529 / 0.989 | 0.481 / 0.942 | 0.453 / 0.891 | 0.424 / 0.833 | 0.423 / 0.773 |
+| **0017** | | | | | | |
+| `full` | 0.643 / 0.996 | 0.611 / 0.938 | 0.594 / 0.790 | 0.517 / 0.627 | 0.397 / 0.377 | 0.342 / 0.265 |
+| `rest_stop` | 0.643 / 0.996 | 0.607 / 0.924 | 0.595 / 0.775 | 0.506 / 0.610 | 0.395 / 0.363 | 0.338 / 0.248 |
+| `label` | 0.643 / 0.996 | 0.610 / 0.947 | 0.629 / 0.848 | 0.554 / 0.709 | 0.513 / 0.521 | 0.459 / 0.403 |
+| `label_5` | 0.643 / 0.996 | 0.613 / 0.950 | 0.640 / 0.867 | 0.581 / 0.749 | 0.529 / 0.539 | 0.488 / 0.411 |
+| `smooth` | 0.643 / 0.996 | 0.612 / 0.950 | 0.645 / 0.878 | 0.588 / 0.769 | 0.554 / 0.601 | 0.516 / 0.456 |
+| `smooth_turn` | 0.643 / 0.996 | 0.612 / 0.950 | 0.644 / 0.878 | 0.587 / 0.776 | 0.558 / 0.638 | 0.505 / 0.476 |
+| `smooth_acc` | 0.643 / 0.996 | 0.612 / 0.950 | 0.642 / 0.879 | 0.588 / 0.774 | 0.538 / 0.606 | 0.507 / 0.454 |
+| `path_stop` | 0.643 / 0.996 | 0.614 / 0.953 | 0.641 / 0.879 | 0.585 / 0.770 | 0.559 / 0.647 | 0.539 / 0.527 |
+
+False positives per seed (mean), blur / left behind / displaced:
+
+| t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **0005** | | | | | | |
+| `full` | 1639 / 294 / 369 | 1611 / 565 / 482 | 1497 / 355 / 1371 | 1345 / 325 / 2193 | 1040 / 261 / 3589 | 795 / 252 / 4632 |
+| `rest_stop` | 1639 / 294 / 369 | 1612 / 552 / 465 | 1508 / 353 / 1310 | 1400 / 363 / 2039 | 1073 / 347 / 3276 | 851 / 356 / 4201 |
+| `label` | 1639 / 294 / 369 | 1632 / 506 / 470 | 1556 / 295 / 1180 | 1470 / 285 / 1745 | 1084 / 279 / 2649 | 872 / 302 / 3337 |
+| `label_5` | 1639 / 294 / 369 | 1631 / 517 / 464 | 1541 / 279 / 1233 | 1411 / 266 / 1898 | 1028 / 263 / 3011 | 832 / 308 / 3647 |
+| `smooth` | 1639 / 294 / 369 | 1648 / 506 / 460 | 1584 / 284 / 1140 | 1505 / 271 / 1620 | 1174 / 269 / 2578 | 978 / 303 / 3273 |
+| `smooth_turn` | 1639 / 294 / 369 | 1650 / 506 / 461 | 1644 / 292 / 1102 | 1635 / 279 / 1441 | 1361 / 274 / 2034 | 1236 / 291 / 2506 |
+| `smooth_acc` | 1639 / 294 / 369 | 1652 / 505 / 462 | 1639 / 291 / 1093 | 1609 / 280 / 1406 | 1397 / 291 / 1939 | 1275 / 298 / 2349 |
+| `path_stop` | 1639 / 294 / 369 | 1639 / 494 / 458 | 1642 / 286 / 1094 | 1621 / 277 / 1366 | 1424 / 276 / 1762 | 1349 / 291 / 1856 |
+| **0017** | | | | | | |
+| `full` | 756 / 165 / 197 | 709 / 322 / 231 | 523 / 391 / 363 | 410 / 257 / 687 | 208 / 163 / 872 | 163 / 121 / 865 |
+| `rest_stop` | 756 / 165 / 197 | 698 / 343 / 226 | 508 / 416 / 324 | 398 / 379 / 598 | 202 / 339 / 664 | 156 / 299 / 645 |
+| `label` | 756 / 165 / 197 | 752 / 293 / 235 | 587 / 302 / 293 | 524 / 321 / 477 | 313 / 345 / 418 | 292 / 329 / 453 |
+| `label_5` | 756 / 165 / 197 | 747 / 297 / 224 | 604 / 292 / 259 | 536 / 321 / 393 | 329 / 341 / 372 | 300 / 318 / 359 |
+| `smooth` | 756 / 165 / 197 | 757 / 293 / 222 | 610 / 284 / 248 | 564 / 321 / 363 | 372 / 338 / 342 | 320 / 316 / 332 |
+| `smooth_turn` | 756 / 165 / 197 | 757 / 293 / 223 | 614 / 285 / 248 | 581 / 321 / 363 | 397 / 339 / 364 | 328 / 328 / 399 |
+| `smooth_acc` | 756 / 165 / 197 | 758 / 294 / 223 | 620 / 282 / 255 | 587 / 321 / 346 | 409 / 343 / 381 | 306 / 338 / 355 |
+| `path_stop` | 756 / 165 / 197 | 757 / 292 / 218 | 630 / 281 / 254 | 577 / 321 / 364 | 430 / 340 / 341 | 384 / 332 / 303 |
+
+The scripts were one-off and are not in the repository.
