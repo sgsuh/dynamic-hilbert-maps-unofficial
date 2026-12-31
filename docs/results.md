@@ -1911,3 +1911,142 @@ F-measure, means over the seeds:
 - The default reproduces the earlier tables of `full` for 0017 and seed 0 exactly.
 
 The option stays in the code, off by default, and is not part of the recommended options.
+
+### Which objects cause the loss over the whole scene?
+
+A diagnosis of the failed criterion, not a change of the method. **The protocol below was
+written before any of these scores were computed.** Drives 0005 and 0017, seeds 0 to 2, with the
+settings of `full`; 0018 and 0060 are left out. The whole scene is the main area.
+
+The map is trained with `rest`. Just before predicting, the velocities of some tracks are
+replaced by those of the same tracks in the map trained with `measured`. Clusters, weights, and
+`P` stay those of `rest`.
+
+| Name | Tracks with the velocity of `measured` |
+|---|---|
+| `rest` | none |
+| `swap_labelled` | labelled moving objects (at least half of the hinges in a label box) |
+| `swap_short` | other objects with 1 to 3 measurements |
+| `swap_long` | other objects with 4 measurements |
+| `swap_all` | all |
+| `measured` | the map trained with `measured` |
+
+Criteria:
+
+- The loss is `L = F(rest) - F(measured)` over the whole scene at `t* = 10`, from unrounded means
+  over the seeds. The share of a group is `(F(rest) - F(swap)) / L`, and that of training
+  `(F(swap_all) - F(measured)) / L`. The groups overlap in space, so the shares need not add up to
+  1; the difference is given.
+- An item with a share of at least 0.5 on both drives and the same sign for all three seeds is
+  called the main reason. Otherwise the drives are described separately. The threshold is an
+  arbitrary choice.
+- If `swap_short` is the main reason, one improved option may be proposed, once, with new criteria
+  set in advance. With any other outcome the option stays as it is.
+- The results are only used if `rest` and `measured` reproduce the earlier tables to three
+  decimals, both maps have the same tracks and numbers of measurements in every run, and all
+  settings that share the map of `rest` agree at `t* = 0`.
+
+Known from a count without scores (seed 0): the tracks and measurements are the same with both
+options. Other objects with 1 to 3 measurements hold about 10 % of the hinges, but their
+velocities change most. For those with one measurement, the share of hinges faster than 0.5 m/s
+rises from 0.31 to 0.61 in 0005 and from 0.31 to 0.40 in 0017. With four measurements it rises by
+0.01 to 0.02. The other objects may include moving ones without a label.
+
+#### Results
+
+All 90 runs finished. `rest` and `measured` reproduce the earlier tables, the tracks and
+measurements are the same in every run, and the settings with a shared map agree at `t* = 0`.
+
+**Other objects with four measurements are the main reason**: they account for 0.62 of the loss
+in 0005 and 0.92 in 0017, with the same sign for every seed. By the rule set in advance, no
+improved option is proposed, and `measured` stays as it is, off by default.
+
+- Objects with 1 to 3 measurements have a share of 0.62 in 0005, but only 0.22 in 0017. Applying
+  the option later in a track would therefore not remove most of the loss in 0017.
+- The labelled objects gain, also over the whole scene (+0.0008 and +0.0011). Near moving objects
+  nearly all of the gain comes from them.
+- The long tracks change little per object, but hold about 90 % of the hinges. With `swap_long`,
+  fewer points are predicted correctly and more falsely, on both drives.
+- Training with other velocities explains only 0.11 and 0.06, and the groups hardly overlap.
+- The losses are small (0.0022 and 0.0053), so the shares are uncertain, mostly in 0005.
+
+Starting at rest acts as a weak pull towards zero velocity. This hurts objects that move. It
+probably helps those that do not, in which case the gain and the loss have the same origin; how
+many of the long tracks are really static was not checked. Telling the two kinds apart is what [`moving_share`](deviations.md#options-for-segmentation-and-static-structure) tries
+to do; it was not combined with `measured` here.
+
+Change of the F-measure over the whole scene at `t* = 10` against `rest`, mean (seeds), and share
+of the loss:
+
+| | 0005 | 0005, share | 0017 | 0017, share |
+|---|---|---|---|---|
+| `swap_labelled` | +0.0008 (+0.0009, +0.0009, +0.0007) | -0.35 | +0.0011 (+0.0013, +0.0011, +0.0010) | -0.21 |
+| `swap_short` | -0.0014 (-0.0008, -0.0014, -0.0020) | +0.62 | -0.0012 (-0.0008, -0.0013, -0.0014) | +0.22 |
+| `swap_long` | -0.0014 (-0.0009, -0.0019, -0.0013) | +0.62 | -0.0049 (-0.0034, -0.0048, -0.0065) | +0.92 |
+| `swap_all` | -0.0020 (-0.0009, -0.0024, -0.0027) | +0.89 | -0.0050 (-0.0029, -0.0050, -0.0072) | +0.94 |
+| `measured` | -0.0022 (-0.0012, -0.0025, -0.0030) | +1.00 | -0.0053 (-0.0033, -0.0053, -0.0074) | +1.00 |
+| Training | -0.0003 (-0.0004, -0.0001, -0.0003) | +0.11 | -0.0003 (-0.0004, -0.0003, -0.0002) | +0.06 |
+| Overlap of the groups | -0.0000 (-0.0000, +0.0000, -0.0000) | +0.00 | -0.0001 (+0.0001, -0.0000, -0.0002) | +0.01 |
+
+Change of the numbers of points predicted as occupied over the whole scene at `t* = 10`, summed
+over seeds:
+
+| | 0005, correct | 0005, false | 0017, correct | 0017, false |
+|---|---|---|---|---|
+| `swap_labelled` | -37 | -1531 | +235 | -194 |
+| `swap_short` | -525 | +1489 | -272 | +137 |
+| `swap_long` | -774 | +982 | -1084 | +715 |
+| `swap_all` | -1359 | +904 | -1129 | +673 |
+| `measured` | -1328 | +1441 | -1144 | +854 |
+
+The same near moving objects, where the shares refer to the gain:
+
+| | 0005 | 0005, share | 0017 | 0017, share |
+|---|---|---|---|---|
+| `swap_labelled` | +0.0125 (+0.0147, +0.0121, +0.0106) | +0.86 | +0.0295 (+0.0308, +0.0310, +0.0266) | +1.01 |
+| `swap_short` | +0.0005 (+0.0001, +0.0004, +0.0008) | +0.03 | -0.0013 (+0.0002, -0.0018, -0.0024) | -0.05 |
+| `swap_long` | -0.0002 (-0.0001, -0.0011, +0.0005) | -0.02 | +0.0011 (+0.0025, +0.0017, -0.0010) | +0.04 |
+| `swap_all` | +0.0125 (+0.0146, +0.0112, +0.0118) | +0.87 | +0.0291 (+0.0333, +0.0307, +0.0232) | +1.00 |
+| `measured` | +0.0145 (+0.0171, +0.0127, +0.0136) | +1.00 | +0.0291 (+0.0353, +0.0269, +0.0251) | +1.00 |
+| Training | +0.0019 (+0.0024, +0.0015, +0.0018) | +0.13 | -0.0000 (+0.0019, -0.0038, +0.0019) | -0.00 |
+| Overlap of the groups | -0.0001 (-0.0001, -0.0002, -0.0001) | -0.01 | -0.0001 (-0.0003, -0.0002, +0.0001) | -0.00 |
+
+F-measure over the whole scene, means over the seeds:
+
+| t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **0005** | | | | | | |
+| `rest` | 0.809 | 0.803 | 0.777 | 0.745 | 0.696 | 0.659 |
+| `swap_labelled` | 0.809 | 0.803 | 0.778 | 0.746 | 0.696 | 0.660 |
+| `swap_short` | 0.809 | 0.803 | 0.777 | 0.745 | 0.694 | 0.658 |
+| `swap_long` | 0.809 | 0.803 | 0.777 | 0.745 | 0.694 | 0.658 |
+| `swap_all` | 0.809 | 0.803 | 0.777 | 0.744 | 0.694 | 0.657 |
+| `measured` | 0.809 | 0.802 | 0.776 | 0.744 | 0.694 | 0.657 |
+| **0017** | | | | | | |
+| `rest` | 0.742 | 0.741 | 0.725 | 0.699 | 0.642 | 0.604 |
+| `swap_labelled` | 0.742 | 0.742 | 0.726 | 0.700 | 0.644 | 0.605 |
+| `swap_short` | 0.742 | 0.742 | 0.725 | 0.699 | 0.641 | 0.603 |
+| `swap_long` | 0.742 | 0.741 | 0.725 | 0.696 | 0.635 | 0.599 |
+| `swap_all` | 0.742 | 0.742 | 0.725 | 0.697 | 0.636 | 0.599 |
+| `measured` | 0.742 | 0.742 | 0.726 | 0.696 | 0.636 | 0.598 |
+
+F-measure near moving objects, means over the seeds:
+
+| t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **0005** | | | | | | |
+| `rest` | 0.715 | 0.682 | 0.600 | 0.494 | 0.338 | 0.277 |
+| `swap_labelled` | 0.715 | 0.685 | 0.609 | 0.503 | 0.355 | 0.289 |
+| `swap_short` | 0.715 | 0.682 | 0.600 | 0.495 | 0.338 | 0.277 |
+| `swap_long` | 0.715 | 0.682 | 0.600 | 0.494 | 0.338 | 0.276 |
+| `swap_all` | 0.715 | 0.685 | 0.608 | 0.504 | 0.355 | 0.289 |
+| `measured` | 0.717 | 0.690 | 0.614 | 0.508 | 0.357 | 0.291 |
+| **0017** | | | | | | |
+| `rest` | 0.781 | 0.740 | 0.678 | 0.567 | 0.387 | 0.299 |
+| `swap_labelled` | 0.781 | 0.744 | 0.700 | 0.598 | 0.430 | 0.328 |
+| `swap_short` | 0.781 | 0.743 | 0.685 | 0.571 | 0.390 | 0.297 |
+| `swap_long` | 0.781 | 0.740 | 0.678 | 0.568 | 0.387 | 0.300 |
+| `swap_all` | 0.781 | 0.747 | 0.706 | 0.602 | 0.433 | 0.328 |
+| `measured` | 0.788 | 0.754 | 0.716 | 0.605 | 0.437 | 0.328 |
+
+The scripts were one-off and are not in the repository.
