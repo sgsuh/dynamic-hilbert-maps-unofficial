@@ -22,12 +22,12 @@ not use their code.
 ## Status
 
 The method is implemented for planar motion and evaluated on synthetic 2D scenes
-and on two KITTI drives. **The paper's prediction results are not reproduced:**
-followed literally, the dynamic map predicts worse than a static one on both.
-Variants that are not in the paper make it better than the static map on KITTI, but
-near moving objects the F-measure ten steps ahead is about 0.3, against more than
-0.6 in the paper. The variants were developed on the same two drives, so this is
-not an independent test.
+and on four KITTI drives. **The paper's prediction results are not reproduced:**
+followed literally, the dynamic map predicts worse than a static one on all four.
+Variants that are not in the paper make it better than the static map. They were
+developed on two of the drives, and the advantage also holds on the other two, which
+were only used for testing. Near moving objects, the F-measure ten steps ahead is 0.28
+to 0.51, against more than 0.6 in the paper.
 Results are in [docs/results.md](docs/results.md).
 Differences from the paper and values it does not report are tracked in
 [docs/deviations.md](docs/deviations.md).
@@ -68,7 +68,7 @@ docker compose run --rm dev python scripts/benchmark_update.py
 
 The loader reads "synced+rectified" drives of the
 [KITTI raw dataset](https://www.cvlibs.net/datasets/kitti/raw_data.php). It has
-been checked on drives 0005 and 0017 of 2011_09_26 (see
+been used with drives 0005, 0017, 0018, and 0060 of 2011_09_26 (see
 [docs/results.md](docs/results.md)). The dataset is not part of this repository and is **not covered by its MIT license**: it is published under
 CC BY-NC-SA 3.0 and may not be used commercially.
 

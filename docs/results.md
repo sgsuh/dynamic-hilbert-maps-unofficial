@@ -889,3 +889,75 @@ single stage dominates any more: matching with ICP (0.4 to 0.7 s), features and 
 to 0.5 s each), and clustering and propagation (0.2 to 0.3 s each). With the literal
 settings, propagation (0.8 to 1.0 s) is among the slowest, because it handles one object
 at a time.
+
+## Independent check on drives 0018 and 0060
+
+The options were designed on drives 0005 and 0017. This section tests them on two
+drives of 2011_09_26 that were not used before. **The protocol below was written before
+any score was computed on these drives**; only the labels and poses had been looked at.
+
+| | 0018 | 0060 |
+|---|---|---|
+| Scans | 270 | 78 |
+| Sensor | moving, 52 m path | static |
+| Labels / labels that moved | 15 / 14 | 4 / 3 |
+| Labels that moved, by class | 11 cars, 2 vans, 1 truck | 1 car, 1 cyclist, 1 pedestrian |
+| Scans without a moving label | 29 | 1 |
+| Interval of starting scans | 8 (29 runs) | 4 (16 runs) |
+
+- The intervals are those of the earlier drive with the same kind of sensor (0005 and
+  0017).
+- Three random seeds (0, 1, 2), near moving objects and over the whole scene.
+- Two settings, both fixed: literal (the defaults), and "options", which is
+  `--link-ratio 2 --noise 0.001 --weight-decay incremental --density-check same_class
+  --matching grouped`.
+- Everything else is as in [KITTI predictions](#kitti-predictions).
+- One run spans 15 scans, more than the interval, so the runs overlap and are not
+  independent samples. 0060 has only three moving objects.
+
+### Results
+
+Means over the three seeds. HM is the same in both settings. The paper used other,
+unnamed sequences and unpublished scoring areas, so its row is not directly comparable.
+
+F-measure near moving objects:
+
+| t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **0018, moving sensor** | | | | | | |
+| HM | 0.838 | 0.580 | 0.282 | 0.129 | 0.071 | 0.120 |
+| DHM, literal | 0.649 | 0.227 | 0.123 | 0.044 | 0.031 | 0.061 |
+| DHM, options | 0.861 | 0.799 | 0.696 | 0.546 | 0.403 | 0.356 |
+| Paper, DHM | 0.837 | | | | | 0.625 |
+| **0060, static sensor** | | | | | | |
+| HM | 0.638 | 0.553 | 0.328 | 0.046 | 0.002 | 0.009 |
+| DHM, literal | 0.283 | 0.240 | 0.087 | 0.000 | 0.000 | 0.000 |
+| DHM, options | 0.694 | 0.698 | 0.668 | 0.626 | 0.566 | 0.506 |
+| Paper, DHM | 0.858 | | | | | 0.649 |
+
+F-measure over the whole scene:
+
+| t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **0018, moving sensor** | | | | | | |
+| HM | 0.689 | 0.642 | 0.569 | 0.518 | 0.488 | 0.486 |
+| DHM, literal | 0.322 | 0.285 | 0.208 | 0.123 | 0.101 | 0.101 |
+| DHM, options | 0.742 | 0.728 | 0.684 | 0.634 | 0.584 | 0.552 |
+| **0060, static sensor** | | | | | | |
+| HM | 0.797 | 0.800 | 0.795 | 0.792 | 0.792 | 0.790 |
+| DHM, literal | 0.457 | 0.403 | 0.324 | 0.095 | 0.091 | 0.091 |
+| DHM, options | 0.857 | 0.854 | 0.847 | 0.843 | 0.834 | 0.824 |
+
+- **The advantage of the options over HM carries over to both new drives.** It holds at
+  every `t*`, in both areas, and for every seed.
+- **The literal settings fail here too.** They are below HM at every `t*` on both
+  drives and in both areas.
+- **The results of the paper are still not reproduced.** At `t* = 10` near moving
+  objects the options reach 0.356 and 0.506, against 0.625 and 0.649.
+- Seeds differ by at most 0.037 in the F-measure of the options near moving objects and
+  0.014 over the whole scene. This covers the random choices in training only, not the
+  choice of drives or objects.
+- The area near moving objects in 0060 has only 374 to 568 occupied test points per
+  `t*`, summed over all runs (12,460 to 15,657 in 0018), and three moving objects. Its
+  scores are therefore much less certain than the spread over seeds suggests.
+- The options were tested together. This does not show which of them matter.
