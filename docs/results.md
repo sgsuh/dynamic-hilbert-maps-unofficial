@@ -1371,3 +1371,189 @@ False positives per seed (mean): blur / left behind / displaced by up to 0.5 m /
 | `neither` | 756 / 165 / 168 / 20 / 8 | 761 / 289 / 185 / 27 / 20 | 612 / 302 / 235 / 36 / 28 | 572 / 320 / 313 / 110 / 82 | 389 / 345 / 254 / 137 / 106 | 354 / 335 / 246 / 192 / 129 |
 
 The scripts were one-off and are not in the repository.
+
+## Where does the displaced occupancy come from?
+
+A diagnosis, not a change of the method. **The protocol below was written before any of
+these scores were computed**; only the labels had been looked at. Data and scoring are
+those of the [two previous sections](#why-predictions-get-worse-with-the-horizon): drives
+0005 and 0017, seeds 0 to 2, near moving objects. 0018 and 0060 are left out again.
+
+**Questions:** which objects cause the displaced false positives (more than 0.25 m from
+every actual return and every training return)? And how much of the decline disappears if
+the objects move correctly?
+
+**Source.** For every false positive, the positive contributions (weight times kernel) are
+summed per track, and the track with the largest sum is the source. All free-space hinges
+together count as one track. Tracks are grouped at the last training scan:
+
+| Source | Definition |
+|---|---|
+| labelled | at least half of the hinges in the box of a moving label, grown by 0.1 m |
+| mixed | some hinges in such a box, but fewer than half |
+| other, moving | none in a box, estimated speed at least 0.5 m/s |
+| other, resting | none in a box, estimated speed below 0.5 m/s |
+| free space | hinges without a motion model |
+
+Each group is also divided by whether the track was observed again in the last scan.
+
+**Motion.** All settings use the same trained map; `P` and the weights evolve as in `full`:
+
+| Name | Labelled objects | All others |
+|---|---|---|
+| `full` | estimated velocity | estimated velocity |
+| `label` | constant label velocity | at rest |
+| `rest_stop` | estimated velocity | at rest |
+| `path` | path of the label | estimated velocity |
+| `path_stop` | path of the label | at rest |
+| `path_no_turn` | path of the label, but centers only translated as in Eq. (13) | at rest |
+
+A label path is the planar position and heading of the box; `path` and `path_stop` also turn
+the cluster centers. A label that ends early is continued with its last velocity. All
+settings but `full` and `rest_stop` move objects by their labels, and `rest_stop` uses the
+labels to choose which objects to stop, so only `full` is a result of the method.
+
+Criteria:
+
+- A source is called the main source if it causes at least half of the displaced false
+  positives of `full` at `t* = 10` on both drives, with counts summed over the seeds.
+- With `D = F(0) - F(10)` from means over the seeds, motion explains the share
+  `1 - D(path_stop) / D(full)`. It is a main cause if this is at least 0.5 on both drives, and
+  a minor one if it is below 0.2 on both. Otherwise the drives are described separately. The
+  thresholds are arbitrary choices.
+- `rest_stop` and `path` separate the two kinds of objects, and `path_stop` against
+  `path_no_turn` shows the effect of Eq. (13).
+- The results are only used if the counts of `full` and `label` are identical to those of the
+  previous section, all settings agree at `t* = 0`, and the sources add up to the total.
+
+Labels, from a check without scores: summed over the runs, 39 moving objects are labelled
+at `t* = 0` in 0005 and 16 in 0017, of which 2 and 5 lose their label before `t* = 10`.
+Another 2 and 6 are labelled only later, so correct motion cannot help there. Over ten
+scans the median turn is 9.5 degrees for the cyclist, 4.7 for the van, and 1.3 for cars.
+
+### Results of the source analysis
+
+All 90 runs finished. `full` and `label` have exactly the counts of the previous section, all
+settings agree at `t* = 0`, and the sources add up.
+
+**The labelled moving objects are the main source** of the displaced false positives: 84 %
+in 0005 and 64 % in 0017 at `t* = 10`. This has to be read with the scoring area in mind,
+which only covers the surroundings of these objects.
+
+**Motion explains 0.616 of the decline in 0005 and 0.485 in 0017.** The second value is just
+below the threshold of 0.5, so by the criterion above motion is a main cause in 0005 but not
+on both drives.
+
+- With the label paths, the F-measure at `t* = 10` nearly doubles, from 0.277 to 0.547 and
+  from 0.299 to 0.533. This uses the true future positions and is no result of the method.
+- **A constant label velocity recovers much less** (0.118 and 0.271). It is the difference
+  of the last two label positions, so this can be due to real changes of speed and heading
+  as well as to noise in that difference. The two were not separated.
+- The motion of all other objects hardly matters here: stopping them explains 0.022 and
+  -0.026. In 0017 it removes a quarter of the displaced false positives, but more are
+  left behind instead and recall is lost.
+- **Eq. (13) hardly matters.** Not turning the cluster centers changes the F-measure at
+  `t* = 10` by -0.006 in 0005 and +0.003 in 0017.
+- About 13 % of the displaced false positives come from tracks that were not observed again
+  in the last scan, on both drives. Old tracks are thus not the main problem.
+- Even on the label paths, the labelled objects cause about 5 times as many displaced false
+  positives at `t* = 10` as at 0 in 0005. Why is not known. Part of the decline therefore
+  remains without motion errors: 0.168 and 0.248.
+
+Displaced false positives at `t* = 10` by source, summed over seeds. In brackets, those of
+tracks that were not observed again in the last training scan:
+
+| Source | 0005, `full` | 0005, `path_stop` | 0017, `full` | 0017, `path_stop` |
+|---|---|---|---|---|
+| labelled | 0.841: 11685 (1430) | 0.834: 4642 (447) | 0.643: 1669 (245) | 0.710: 645 (26) |
+| mixed | 0.020: 284 (0) | 0.038: 214 (0) | 0.016: 41 (41) | 0.019: 17 (17) |
+| other, moving | 0.103: 1432 (333) | 0.046: 255 (107) | 0.336: 871 (47) | 0.256: 233 (61) |
+| other, resting | 0.032: 440 (63) | 0.073: 405 (26) | 0.001: 3 (2) | 0.002: 2 (2) |
+| free space | 0.004: 54 | 0.010: 53 | 0.005: 12 | 0.013: 12 |
+
+Motion, with shares of the decline from means over the seeds (range of the seeds):
+
+| | 0005, decline | 0005, share explained | 0017, decline | 0017, share explained |
+|---|---|---|---|---|
+| `full` | 0.438 | - | 0.483 | - |
+| `label` | 0.386 | +0.118 (+0.111 to +0.122) | 0.352 | +0.271 (+0.239 to +0.298) |
+| `rest_stop` | 0.428 | +0.022 (+0.017 to +0.025) | 0.495 | -0.026 (-0.045 to -0.016) |
+| `path` | 0.186 | +0.575 (+0.568 to +0.581) | 0.242 | +0.499 (+0.488 to +0.515) |
+| `path_stop` | 0.168 | +0.616 (+0.608 to +0.626) | 0.248 | +0.485 (+0.467 to +0.506) |
+| `path_no_turn` | 0.173 | +0.604 (+0.592 to +0.613) | 0.246 | +0.491 (+0.473 to +0.510) |
+
+F-measure, means over the seeds:
+
+| t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **0005** | | | | | | |
+| `full` | 0.715 | 0.682 | 0.600 | 0.494 | 0.338 | 0.277 |
+| `label` | 0.715 | 0.687 | 0.613 | 0.524 | 0.387 | 0.328 |
+| `rest_stop` | 0.715 | 0.684 | 0.603 | 0.496 | 0.347 | 0.286 |
+| `path` | 0.715 | 0.687 | 0.634 | 0.597 | 0.549 | 0.529 |
+| `path_stop` | 0.715 | 0.690 | 0.637 | 0.600 | 0.562 | 0.547 |
+| `path_no_turn` | 0.715 | 0.690 | 0.636 | 0.597 | 0.559 | 0.541 |
+| **0017** | | | | | | |
+| `full` | 0.781 | 0.740 | 0.678 | 0.567 | 0.387 | 0.299 |
+| `label` | 0.781 | 0.742 | 0.722 | 0.622 | 0.517 | 0.429 |
+| `rest_stop` | 0.781 | 0.732 | 0.673 | 0.554 | 0.378 | 0.286 |
+| `path` | 0.781 | 0.754 | 0.746 | 0.677 | 0.604 | 0.539 |
+| `path_stop` | 0.781 | 0.747 | 0.742 | 0.665 | 0.600 | 0.533 |
+| `path_no_turn` | 0.781 | 0.747 | 0.741 | 0.666 | 0.596 | 0.536 |
+
+Precision / recall, means over the seeds:
+
+| t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **0005** | | | | | | |
+| `full` | 0.558 / 0.994 | 0.522 / 0.984 | 0.452 / 0.894 | 0.369 / 0.746 | 0.249 / 0.528 | 0.203 / 0.436 |
+| `label` | 0.558 / 0.994 | 0.527 / 0.986 | 0.467 / 0.893 | 0.398 / 0.766 | 0.298 / 0.555 | 0.254 / 0.464 |
+| `rest_stop` | 0.558 / 0.994 | 0.524 / 0.984 | 0.455 / 0.891 | 0.372 / 0.744 | 0.257 / 0.531 | 0.212 / 0.440 |
+| `path` | 0.558 / 0.994 | 0.526 / 0.989 | 0.477 / 0.945 | 0.448 / 0.893 | 0.410 / 0.830 | 0.403 / 0.769 |
+| `path_stop` | 0.558 / 0.994 | 0.529 / 0.989 | 0.481 / 0.942 | 0.453 / 0.891 | 0.424 / 0.833 | 0.423 / 0.773 |
+| `path_no_turn` | 0.558 / 0.994 | 0.530 / 0.988 | 0.482 / 0.935 | 0.452 / 0.879 | 0.424 / 0.819 | 0.420 / 0.762 |
+| **0017** | | | | | | |
+| `full` | 0.643 / 0.996 | 0.611 / 0.938 | 0.594 / 0.790 | 0.517 / 0.627 | 0.397 / 0.377 | 0.342 / 0.265 |
+| `label` | 0.643 / 0.996 | 0.610 / 0.947 | 0.629 / 0.848 | 0.554 / 0.709 | 0.513 / 0.521 | 0.459 / 0.403 |
+| `rest_stop` | 0.643 / 0.996 | 0.607 / 0.924 | 0.595 / 0.775 | 0.506 / 0.610 | 0.395 / 0.363 | 0.338 / 0.248 |
+| `path` | 0.643 / 0.996 | 0.618 / 0.967 | 0.639 / 0.894 | 0.595 / 0.787 | 0.556 / 0.661 | 0.535 / 0.544 |
+| `path_stop` | 0.643 / 0.996 | 0.614 / 0.953 | 0.641 / 0.879 | 0.585 / 0.770 | 0.559 / 0.647 | 0.539 / 0.527 |
+| `path_no_turn` | 0.643 / 0.996 | 0.614 / 0.953 | 0.641 / 0.878 | 0.585 / 0.773 | 0.555 / 0.645 | 0.540 / 0.531 |
+
+False positives per seed (mean), blur / left behind / displaced:
+
+| t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **0005** | | | | | | |
+| `full` | 1639 / 294 / 369 | 1611 / 565 / 482 | 1497 / 355 / 1371 | 1345 / 325 / 2193 | 1040 / 261 / 3589 | 795 / 252 / 4632 |
+| `label` | 1639 / 294 / 369 | 1632 / 506 / 470 | 1556 / 295 / 1180 | 1470 / 285 / 1745 | 1084 / 279 / 2649 | 872 / 302 / 3337 |
+| `rest_stop` | 1639 / 294 / 369 | 1612 / 552 / 465 | 1508 / 353 / 1310 | 1400 / 363 / 2039 | 1073 / 347 / 3276 | 851 / 356 / 4201 |
+| `path` | 1639 / 294 / 369 | 1638 / 507 / 475 | 1631 / 290 / 1157 | 1567 / 241 / 1523 | 1391 / 190 / 2076 | 1292 / 189 / 2293 |
+| `path_stop` | 1639 / 294 / 369 | 1639 / 494 / 458 | 1642 / 286 / 1094 | 1621 / 277 / 1366 | 1424 / 276 / 1762 | 1349 / 291 / 1856 |
+| `path_no_turn` | 1639 / 294 / 369 | 1623 / 499 / 460 | 1602 / 293 / 1096 | 1585 / 279 / 1360 | 1369 / 275 / 1765 | 1291 / 291 / 1907 |
+| **0017** | | | | | | |
+| `full` | 756 / 165 / 197 | 709 / 322 / 231 | 523 / 391 / 363 | 410 / 257 / 687 | 208 / 163 / 872 | 163 / 121 / 865 |
+| `label` | 756 / 165 / 197 | 752 / 293 / 235 | 587 / 302 / 293 | 524 / 321 / 477 | 313 / 345 / 418 | 292 / 329 / 453 |
+| `rest_stop` | 756 / 165 / 197 | 698 / 343 / 226 | 508 / 416 / 324 | 398 / 379 / 598 | 202 / 339 / 664 | 156 / 299 / 645 |
+| `path` | 756 / 165 / 197 | 768 / 272 / 222 | 645 / 255 / 293 | 588 / 200 / 452 | 436 / 164 / 548 | 391 / 154 / 524 |
+| `path_stop` | 756 / 165 / 197 | 757 / 292 / 218 | 630 / 281 / 254 | 577 / 321 / 364 | 430 / 340 / 341 | 384 / 332 / 303 |
+| `path_no_turn` | 756 / 165 / 197 | 758 / 291 / 218 | 630 / 282 / 253 | 582 / 321 / 366 | 435 / 340 / 350 | 378 / 336 / 307 |
+
+Displaced false positives of `full` by source and horizon, summed over seeds:
+
+| t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **0005** | | | | | | |
+| labelled | 946 | 1188 | 3653 | 5709 | 9243 | 11685 |
+| mixed | 4 | 17 | 41 | 62 | 122 | 284 |
+| other, moving | 79 | 159 | 292 | 622 | 1073 | 1432 |
+| other, resting | 77 | 80 | 117 | 174 | 296 | 440 |
+| free space | 0 | 2 | 9 | 13 | 33 | 54 |
+| **0017** | | | | | | |
+| labelled | 486 | 585 | 877 | 1522 | 1695 | 1669 |
+| mixed | 7 | 12 | 7 | 60 | 58 | 41 |
+| other, moving | 96 | 89 | 200 | 458 | 836 | 871 |
+| other, resting | 0 | 0 | 0 | 6 | 4 | 3 |
+| free space | 1 | 7 | 6 | 14 | 23 | 12 |
+
+The scripts were one-off and are not in the repository.
