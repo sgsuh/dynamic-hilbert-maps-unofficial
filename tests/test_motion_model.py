@@ -11,8 +11,8 @@ def model_at_rest():
     return MotionModel(np.zeros(6), np.zeros((6, 6)))
 
 
-def config(observation="velocity", process=None, measurement=None):
-    return MotionModelConfig(observation, process, measurement)
+def config(observation="velocity", process=None, measurement=None, initial="rest"):
+    return MotionModelConfig(observation, process, measurement, initial)
 
 
 def test_initial_state_uses_the_centroid_and_principal_axis():
@@ -82,8 +82,39 @@ def test_position_update_wraps_the_orientation_innovation():
     assert wrap_angle(3 * np.pi / 2) == pytest.approx(-np.pi / 2)
 
 
+@pytest.mark.parametrize("observation", ["velocity", "position"])
+def test_first_measurement_can_set_the_velocity(observation):
+    truth = np.array([4.5, -1.0, 0.3])
+    motion = PlanarMotion(truth[:2] * DT, truth[2] * DT)
+    rest = warm = model_at_rest()
+    for _ in range(4):
+        rest, _ = rest.step(motion, DT, RESOLUTION, config(observation))
+        warm, applied = warm.step(motion, DT, RESOLUTION, config(observation, initial="measured"))
+        assert applied is motion
+        np.testing.assert_allclose(warm.state[3:], truth)
+        assert np.linalg.norm(rest.state[3:]) < np.linalg.norm(truth)
+        np.testing.assert_array_equal(warm.covariance, rest.covariance)
+
+
+def test_only_the_first_measurement_sets_the_velocity():
+    options = config(initial="measured")
+    first, second = (PlanarMotion(np.array([x, 0.0]), 0.0) for x in (0.4, 0.2))
+    model = model_at_rest()
+    for _ in range(2):  # not measured yet, so it stays at rest
+        model, applied = model.step(None, DT, RESOLUTION, options)
+        np.testing.assert_array_equal(applied.displacement, 0)
+        np.testing.assert_array_equal(model.state, 0)
+    model, _ = model.step(first, DT, RESOLUTION, options)
+    assert model.state[3] == pytest.approx(4)
+    model, _ = model.step(None, DT, RESOLUTION, options)
+    model, _ = model.step(second, DT, RESOLUTION, options)
+    assert 2 < model.state[3] < 4
+
+
 def test_invalid_configuration_is_rejected():
     with pytest.raises(ValueError, match="observation"):
         config("speed")
     with pytest.raises(ValueError, match="noise"):
         config(process=0.0)
+    with pytest.raises(ValueError, match="initial_velocity"):
+        config(initial="zero")

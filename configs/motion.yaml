@@ -28,5 +28,6 @@ motion_model:
   observation: velocity    # H = [0 I] as in Eq. (12); "position" is not in the paper
   process_noise: null      # Q = value * I; null means r_c
   observation_noise: null  # R = value * I; null means r_c
+  initial_velocity: rest   # "measured" starts at the first measurement (not in the paper)
 
 rotate_centers: false      # true also turns cluster centers (not in the paper)

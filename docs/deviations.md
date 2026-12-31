@@ -107,6 +107,7 @@ part of an object changes. Starting from the true motion gives a mean error of
 | Rotation of cluster centers, Eq. (13) | Centers are only translated | Same by default, with `t` taken at the object centroid; `rotate_centers` also turns them |
 | `Sigma + P` | `P` is 6x6 | The positional 2x2 block is used; in 3D the vertical axis gets no uncertainty |
 | Initial orientation | Largest eigenvector of the object covariance | Same; its sign is arbitrary, so the angle is kept in (-pi/2, pi/2] |
+| Initial velocity | New models are "initialized to identity states"; no value is given for the velocity | At rest. `initial_velocity` in `configs/motion.yaml` offers another start (see below) |
 | Noise and weight decay, Eqs. (9), (15) | `Q = R = r_c I`; weights are multiplied by `rho` each step | Implemented literally, with the problem described below. Alternatives will be separate options, never a silent change of the default. |
 
 ### Observed issue with the literal noise and decay
@@ -134,6 +135,18 @@ paper** reduce the problem. Neither is a default:
   the ratio of the new `rho` to the previous one, so each increase of `P` counts
   once.
 - `process_noise` and `observation_noise` in `configs/motion.yaml` replace `r_c`.
+
+### Start of the filter at rest
+
+An object that starts at rest reaches only 50 %, 80 %, 92.3 %, and 97.1 % of its true
+velocity after 1 to 4 exact measurements, also with the noise of the paper. A track that is
+lost and started again begins at rest once more.
+
+`initial_velocity: measured`, which is **not in the paper** and off by default, puts the first
+measured velocity into the state before the step that uses it. Objects without a measurement
+stay at rest. `P` is the same as for `rest`, so spreading and weight decay do not change. This
+understates the uncertainty of a velocity that rests on a single measurement, and passes the
+errors of that measurement on in full.
 
 ## Accumulated map
 

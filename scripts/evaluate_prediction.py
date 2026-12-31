@@ -103,6 +103,7 @@ def add_model_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--moving-history", type=int, help="override moving_history")
     parser.add_argument("--resting-share", type=float, help="override resting_share")
     parser.add_argument("--noise", type=float, help="override Q = R (default: r_c)")
+    parser.add_argument("--initial-velocity", choices=["rest", "measured"])
     parser.add_argument("--weight-decay", choices=["paper", "incremental"])
     parser.add_argument("--density-check", choices=["all", "same_class"])
     parser.add_argument("--no-warm-start", action="store_true")
@@ -135,6 +136,9 @@ def load_models(args: argparse.Namespace) -> tuple[StaticMapConfig, MotionConfig
         motion = replace(motion, moving_history=args.moving_history)
     if args.noise:
         model = replace(motion.motion_model, process_noise=args.noise, observation_noise=args.noise)
+        motion = replace(motion, motion_model=model)
+    if args.initial_velocity:
+        model = replace(motion.motion_model, initial_velocity=args.initial_velocity)
         motion = replace(motion, motion_model=model)
     if args.weight_decay:
         config = replace(config, weight_decay=args.weight_decay)

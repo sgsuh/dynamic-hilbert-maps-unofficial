@@ -1838,3 +1838,76 @@ By number of measurements of the method, same columns:
 | 0017, 4 | 48 | 10.8 | 0.89 / 0.65 (-0.64, +0.09) | 0.72 / 0.55 (-0.56, +0.07) | 0.52 / 0.38 (-0.51, +0.02) | 0.09 / 0.07 (-0.06, +0.02) |
 
 The scripts were one-off and are not in the repository.
+
+## Starting the filter at the first measured velocity
+
+`initial_velocity: measured` ([description](deviations.md#start-of-the-filter-at-rest)) is not in
+the paper and off by default. It was designed after the
+[velocity errors](#where-do-the-velocity-errors-of-the-method-come-from) of drives 0005 and 0017
+had been analysed. **The protocol below was written before any score with the option was
+computed.**
+
+`measured` is added to the five options of `full` ([settings](#effect-of-each-option)) and
+compared with `full`. Intervals of the starting scans, seeds 0 to 2, and the two areas are the
+same as before.
+
+1. **Development** on 0005 and 0017. The option passes if both hold:
+   - Near moving objects, the F-measure at `t* = 10` is higher than that of `full` on both
+     drives and for all three seeds.
+   - Over the whole scene, the mean F-measure at `t* = 10` over the seeds is at most 0.005
+     lower than that of `full` on each drive. The tolerance is an arbitrary choice.
+2. **Independent check** on 0018 and 0060, once, with the same criteria, and only if the option
+   passes the first step. The option is not changed because of the outcome.
+
+The velocity errors on 0005 and 0017 are measured again, and the synthetic scene is evaluated
+for reference. Neither counts for the criteria. The main risk is that errors of the first
+measurement pass on in full, which could increase the false motion of static structure.
+
+As a check, the default must reproduce the earlier scores of `full` for 0017 and seed 0.
+
+### Result: the option does not pass
+
+**The option fails the development step, so 0018 and 0060 were not evaluated.** Near moving
+objects it is better on both drives and for all seeds, but over the whole scene the mean loss
+in 0017 is 0.0053, just above the tolerance of 0.005. The rounded tables could not settle this,
+so the F-measures of 0017 were also computed without rounding; they agree with the tables. The
+tolerance was not changed.
+
+Difference of the F-measure at `t* = 10`, `measured` minus `full`, rounded:
+
+| | Seed 0 | Seed 1 | Seed 2 | Mean | Criterion |
+|---|---|---|---|---|---|
+| 0005, near moving objects | +0.018 | +0.012 | +0.013 | +0.014 | met |
+| 0017, near moving objects | +0.035 | +0.027 | +0.025 | +0.029 | met |
+| 0005, whole scene | -0.001 | -0.003 | -0.003 | -0.002 | met |
+| 0017, whole scene | -0.003 | -0.005 | -0.007 | -0.0053 | **not met** |
+
+F-measure, means over the seeds:
+
+| t* = | 0 | 1 | 3 | 5 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| **0005, near moving objects** | | | | | | |
+| `full` | 0.715 | 0.682 | 0.600 | 0.494 | 0.338 | 0.277 |
+| `measured` | 0.717 | 0.690 | 0.614 | 0.508 | 0.357 | 0.291 |
+| **0017, near moving objects** | | | | | | |
+| `full` | 0.781 | 0.740 | 0.678 | 0.567 | 0.387 | 0.299 |
+| `measured` | 0.788 | 0.754 | 0.716 | 0.605 | 0.437 | 0.328 |
+| **0005, whole scene** | | | | | | |
+| HM | 0.762 | 0.752 | 0.724 | 0.700 | 0.655 | 0.621 |
+| `full` | 0.809 | 0.803 | 0.777 | 0.745 | 0.696 | 0.659 |
+| `measured` | 0.809 | 0.802 | 0.776 | 0.744 | 0.694 | 0.657 |
+| **0017, whole scene** | | | | | | |
+| HM | 0.681 | 0.660 | 0.606 | 0.583 | 0.571 | 0.566 |
+| `full` | 0.743 | 0.741 | 0.725 | 0.699 | 0.642 | 0.604 |
+| `measured` | 0.742 | 0.742 | 0.726 | 0.696 | 0.636 | 0.598 |
+
+- The velocities of the labelled objects do improve: the mean error falls from 0.49 to
+  0.30 m/s in 0005 and from 0.89 to 0.76 m/s in 0017, the median from 0.28 to 0.23 and from 0.65
+  to 0.46 m/s.
+- The loss over the whole scene fits the expected risk that errors of the first measurement
+  move static structure. This was not examined.
+- In the synthetic scene the F-measure changes by at most 0.006 at every `t*`, near moving
+  objects and over the whole scene.
+- The default reproduces the earlier tables of `full` for 0017 and seed 0 exactly.
+
+The option stays in the code, off by default, and is not part of the recommended options.
