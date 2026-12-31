@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -31,6 +32,7 @@ class StaticMapConfig:
     learning_rate: float
     epochs: int
     batch_size: int
+    threads: int
 
     def __post_init__(self) -> None:
         positive = (
@@ -39,6 +41,7 @@ class StaticMapConfig:
             self.kernel_cutoff,
             self.learning_rate,
             self.batch_size,
+            self.threads,
         )
         if min(positive) <= 0 or min(self.lambda_1, self.lambda_2, self.epochs) < 0:
             raise ValueError("invalid static map parameters")
@@ -76,20 +79,21 @@ def _cell_range(center: float, extent: float, size: float, count: int) -> tuple[
     return int(low), int(high)
 
 
-@njit
+@njit(nogil=True)
 def _visit_pairs(
-    points, orders, starts, first_starts, shapes, sizes, origin,
+    first_hinge, last_hinge, points, orders, starts, first_starts, shapes, sizes, origin,
     means, precisions, extents, levels, limit, pointers, hinges, squared,
 ):  # fmt: skip
     """Find the points within the squared Mahalanobis distance ``limit`` of each hinge.
 
-    The first six arguments describe the grid of each level, from
-    :func:`_sort_into_columns`. If ``hinges`` is empty, the pairs of each point are only
-    counted, in ``pointers``. Otherwise ``pointers`` holds the next free position of each
-    point in ``hinges`` and ``squared``.
+    Only hinges from ``first_hinge`` up to ``last_hinge`` (exclusive) are visited. The next
+    six arguments describe the grid of each level, from :func:`_sort_into_columns`. If
+    ``hinges`` is empty, the pairs of each point are only counted, in ``pointers``.
+    Otherwise ``pointers`` holds the next free position of each point in ``hinges`` and
+    ``squared``.
     """
     filling = len(hinges) > 0
-    for hinge in range(len(means)):
+    for hinge in range(first_hinge, last_hinge):
         level = levels[hinge]
         grid, size = points[level], sizes[level]
         x, y, z = means[hinge]
@@ -127,11 +131,12 @@ def _visit_pairs(
 
 
 def gaussian_features(
-    points: np.ndarray, means: np.ndarray, covariances: np.ndarray, cutoff: float
+    points: np.ndarray, means: np.ndarray, covariances: np.ndarray, cutoff: float, threads: int = 1
 ) -> csr_matrix:
     """Return the sparse (N, M) matrix of kernel values from Eqs. (2) and (3).
 
-    Values at a Mahalanobis distance above ``cutoff`` are set to zero.
+    Values at a Mahalanobis distance above ``cutoff`` are set to zero. The result does not
+    depend on the number of ``threads``.
     """
     shape = (len(points), len(means))
     if 0 in shape:
@@ -166,15 +171,35 @@ def gaussian_features(
         levels,
         float(cutoff**2),
     )
+    # Threads share the hinges in more parts than threads, because parts differ in effort.
+    n_parts = 1 if threads == 1 else 4 * threads
+    limits = np.linspace(0, len(means), n_parts + 1).astype(np.int64)
     # The first pass counts the pairs of each point, so that the second can put them in place.
-    counts = np.zeros(len(points), dtype=np.int64)
-    _visit_pairs(*arguments, counts, np.empty(0, dtype=np.int32), np.empty(0))
-    pointers = np.concatenate([[0], np.cumsum(counts)])
-    hinges, squared = np.empty(pointers[-1], dtype=np.int32), np.empty(pointers[-1])
-    if len(hinges) > 0:
-        _visit_pairs(*arguments, pointers[:-1].copy(), hinges, squared)
-    # Hinges are visited in order, so the entries of each row are sorted.
-    return csr_matrix((np.exp(-0.5 * squared), hinges, pointers), shape=shape)
+    counts = np.zeros((n_parts, len(points)), dtype=np.int64)
+    no_hinges, no_values = np.empty(0, dtype=np.int32), np.empty(0)
+
+    def count_pairs(k: int) -> None:
+        _visit_pairs(limits[k], limits[k + 1], *arguments, counts[k], no_hinges, no_values)
+
+    def fill_pairs(k: int) -> None:
+        _visit_pairs(limits[k], limits[k + 1], *arguments, places[k], hinges, values)
+
+    def apply_kernel(k: int) -> None:
+        part = values[value_limits[k] : value_limits[k + 1]]
+        np.exp(np.multiply(part, -0.5, out=part), out=part)
+
+    with ThreadPoolExecutor(threads) as pool:
+        run = map if threads == 1 else pool.map
+        list(run(count_pairs, range(n_parts)))
+        pointers = np.concatenate([[0], np.cumsum(counts.sum(axis=0))])
+        hinges, values = np.empty(pointers[-1], dtype=np.int32), np.empty(pointers[-1])
+        if len(hinges) > 0:
+            # Each part writes behind the earlier ones, so the entries of a row stay sorted.
+            places = pointers[:-1] + np.cumsum(counts, axis=0) - counts
+            list(run(fill_pairs, range(n_parts)))
+            value_limits = np.linspace(0, len(values), n_parts + 1).astype(np.int64)
+            list(run(apply_kernel, range(n_parts)))
+    return csr_matrix((values, hinges, pointers), shape=shape)
 
 
 def objective(
@@ -341,7 +366,11 @@ class HilbertMap:
 
     def features(self, points: np.ndarray) -> csr_matrix:
         return gaussian_features(
-            points, self.clusters.means, self.clusters.covariances, self.config.kernel_cutoff
+            points,
+            self.clusters.means,
+            self.clusters.covariances,
+            self.config.kernel_cutoff,
+            self.config.threads,
         )
 
     def fit(self, points: np.ndarray, labels: np.ndarray, rng: np.random.Generator) -> None:

@@ -66,6 +66,23 @@ def test_features_find_every_point_for_hinges_of_any_size(dim, distance):
     assert features.has_canonical_format
 
 
+@pytest.mark.parametrize("n_hinges", [3, 200])  # fewer and more hinges than parts
+def test_threads_do_not_change_the_features(n_hinges):
+    rng = np.random.default_rng(8)
+    points = rng.uniform(-5, 5, (500, 3))
+    factors = rng.normal(size=(n_hinges, 3, 3))
+    arguments = points, rng.uniform(-5, 5, (n_hinges, 3)), factors @ factors.mT + 0.01 * np.eye(3)
+    expected, result = (gaussian_features(*arguments, 2.0, threads) for threads in (1, 4))
+    assert expected.nnz > 0
+    for name in ("indptr", "indices", "data"):
+        np.testing.assert_array_equal(getattr(result, name), getattr(expected, name))
+
+
+def test_number_of_threads_must_be_positive(config):
+    with pytest.raises(ValueError, match="invalid"):
+        replace(config, threads=0)
+
+
 def test_features_are_zero_when_no_point_is_in_reach():
     features = gaussian_features(
         np.zeros((3, 2)), np.full((2, 2), 50.0), np.tile(np.eye(2), (2, 1, 1)), 4

@@ -890,6 +890,50 @@ to 0.5 s each), and clustering and propagation (0.2 to 0.3 s each). With the lit
 settings, propagation (0.8 to 1.0 s) is among the slowest, because it handles one object
 at a time.
 
+### Faster propagation and features on several threads
+
+Three changes, none of which affects the results:
+
+- **Propagation** searched all hinges once per object. The hinges are now sorted by object
+  first, and each object takes its own range.
+- **Adding hinges** builds a simpler k-d tree, which has the same distances.
+- **Features** can be computed on several threads (`threads` in `configs/static_map.yaml`, or
+  `--threads`). The hinges are split into parts that are written to separate places. The
+  default is one thread, because the evaluations already run many processes at once.
+
+"Before" is the state above, measured again on the same day (median of 3 runs):
+
+| ms, fifth update | 2D, literal | 2D, with options | 0017, literal | 0017, with options | 0005, literal | 0005, with options |
+|---|---|---|---|---|---|---|
+| Propagation before | 4 | 1 | 988 | 208 | 787 | 181 |
+| Propagation after | 2 | 1 | 56 | 21 | 56 | 27 |
+| Adding hinges before | 5 | 5 | 91 | 88 | 84 | 74 |
+| Adding hinges after | 5 | 5 | 76 | 72 | 62 | 60 |
+| Features before | 34 | 26 | 607 | 431 | 1350 | 460 |
+| Features after, 4 threads | 24 | 20 | 281 | 228 | 644 | 227 |
+| **Update before** | 104 | 75 | 3039 | 1593 | 5809 | 2112 |
+| **Update after** | 101 | 71 | 2026 | 1402 | 4680 | 1898 |
+| **Update after, 4 threads** | 92 | 68 | 1744 | 1208 | 4226 | 1729 |
+
+Predictions propagate the map once per step, so distant ones gain most. Predicting the
+held-out rays of one scan at `t* = 10` with the options takes 1.7 s instead of 4.3 s in 0017,
+and 1.8 s instead of 3.7 s in 0005, on one thread.
+
+The results are bit for bit the same with 1, 4, and 8 threads: the whole map and its
+predictions at `t* = 0` and `t* = 10` after five updates, for 0017 from frame 0, 0005 from
+frames 0 and 64, and the synthetic scene, with both settings.
+
+With the options, a KITTI update takes 12 to 16 times as long as in the paper on one thread,
+and 10 to 14 times on four. Matching with ICP is now the slowest stage in 0005 (0.7 s); in
+0017 it is close to the features (0.4 s each).
+
+Tried without adding it to the code:
+
+- Compiling the alignment inside ICP would save another 0.2 to 0.3 s per update, but moves 6
+  of 166 (0017) and 12 of 171 (0005) objects by more than 1 mm, and up to 1.2 m, because
+  small objects depend on rounding as described above.
+- Splitting ICP over Python threads makes it 2 to 10 times slower.
+
 ## Independent check on drives 0018 and 0060
 
 The options were designed on drives 0005 and 0017. This section tests them on two

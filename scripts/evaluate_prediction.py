@@ -107,6 +107,7 @@ def add_model_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--weight-decay", choices=["paper", "incremental"])
     parser.add_argument("--density-check", choices=["all", "same_class"])
     parser.add_argument("--no-warm-start", action="store_true")
+    parser.add_argument("--threads", type=int, help="override threads, for each worker")
     parser.add_argument(
         "--half-lives",
         type=float,
@@ -120,6 +121,8 @@ def add_model_arguments(parser: argparse.ArgumentParser) -> None:
 def load_models(args: argparse.Namespace) -> tuple[StaticMapConfig, MotionConfig, DhmConfig]:
     """Read the configurations and apply the overrides from the command line."""
     static = StaticMapConfig.from_yaml(args.static)
+    if args.threads is not None:
+        static = replace(static, threads=args.threads)
     motion = MotionConfig.from_yaml(args.motion)
     config = DhmConfig.from_yaml(args.dhm)
     if args.link_ratio:

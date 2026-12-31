@@ -104,6 +104,25 @@ def test_forecast_spreads_and_fades_objects_without_changing_the_map():
     assert dynamic.accumulated is before
 
 
+def test_each_object_moves_with_its_own_model():
+    # The hinges of the objects are mixed, and the model of track 4 has none.
+    tracks = np.array([5, STATIC, 2, 5, 2, STATIC])
+    means = np.arange(12.0).reshape(6, 2)
+    velocities = {2: [1.0, 0.0], 4: [9.0, 9.0], 5: [0.0, -2.0]}
+    models = {
+        track: MotionModel(np.array([0, 0, 0, *velocity, 0]), np.zeros((6, 6)))
+        for track, velocity in velocities.items()
+    }
+    clusters = Clusters(means, np.tile(np.eye(2), (6, 1, 1)))
+    state = AccumulatedMap(clusters, np.ones(6), tracks, models)
+    motion = MotionConfig.from_yaml(CONFIGS / "motion.yaml")
+    moved = state.advance({}, 0.5, 0.25, motion, "paper")
+    shifts = np.array([[0, -1], [0, 0], [0.5, 0], [0, -1], [0.5, 0], [0, 0]])
+    np.testing.assert_allclose(moved.clusters.means, means + shifts)
+    np.testing.assert_array_equal(moved.weights < 1, tracks != STATIC)
+    np.testing.assert_array_equal(state.clusters.means, np.arange(12.0).reshape(6, 2))
+
+
 def test_unobserved_object_moves_on_and_a_new_one_gets_a_new_model():
     dynamic = make_map(noise=1e-4)
     rng = track_object(dynamic, 0.2 * np.arange(6))
