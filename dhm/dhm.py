@@ -69,12 +69,17 @@ class AccumulatedMap:
         """Move every object by one step; those not in ``measured`` are predicted."""
         means, covariances = self.clusters.means.copy(), self.clusters.covariances.copy()
         weights, models = self.weights.copy(), {}
+        # Hinges sorted by track, so that those of each object are next to each other.
+        moving = np.flatnonzero(self.tracks != STATIC)
+        moving = moving[np.argsort(self.tracks[moving], kind="stable")]
+        sorted_tracks = self.tracks[moving]
         for track, model in self.models.items():
             models[track], applied = model.step(
                 measured.get(track), dt, resolution, motion.motion_model
             )
-            own = self.tracks == track
-            if not own.any():
+            first, last = np.searchsorted(sorted_tracks, [track, track + 1])
+            own = moving[first:last]
+            if len(own) == 0:
                 continue
             moved, weights[own] = propagate_clusters(
                 Clusters(means[own], covariances[own]),
@@ -96,10 +101,10 @@ class AccumulatedMap:
             added[track] = location_covariance(model, dim)
         return self.clusters.covariances + added[self.tracks]
 
-    def features(self, points: np.ndarray, cutoff: float):
+    def features(self, points: np.ndarray, cutoff: float, threads: int = 1):
         """Return kernel values using ``Sigma' = Sigma + P``."""
         means = self.clusters.means
-        return gaussian_features(points, means, self.effective_covariances(), cutoff)
+        return gaussian_features(points, means, self.effective_covariances(), cutoff, threads)
 
     def object_coverage(self, points: np.ndarray, cutoff: float) -> np.ndarray:
         """Return the largest kernel value of any object hinge at each point."""
@@ -179,7 +184,7 @@ class DynamicHilbertMap:
         current = replace(current, models=models)
         current = self._add_hinges(current, clusters, tracks, ~is_noise)
         initial = current.weights if self.config.warm_start else np.zeros(len(current.weights))
-        features = current.features(points, self.static.kernel_cutoff)
+        features = current.features(points, self.static.kernel_cutoff, self.static.threads)
         weights = train_sgd(features, labels, initial, self.static, rng)
         self.accumulated = replace(current, weights=weights)
         self._history.append(_Observation(means, free, segments, segment_tracks))
@@ -262,7 +267,10 @@ class DynamicHilbertMap:
             ]
         for existing, own in groups:
             if existing.any() and own.any():
-                tree = cKDTree(current.clusters.means[existing])
+                # Faster to build than a balanced tree, with the same distances.
+                tree = cKDTree(
+                    current.clusters.means[existing], compact_nodes=False, balanced_tree=False
+                )
                 distances[own] = tree.query(new.means[own])[0]
         added = candidates & (distances > self.static.cluster_resolution / 2)
         clusters = Clusters(
@@ -311,4 +319,5 @@ class DynamicHilbertMap:
     def predict(self, points: np.ndarray, steps: int = 0, dt: float = 1.0) -> np.ndarray:
         """Return occupancy probabilities ``steps`` time steps after the last update."""
         future = self.forecast(steps, dt)
-        return expit(future.features(points, self.static.kernel_cutoff) @ future.weights)
+        features = future.features(points, self.static.kernel_cutoff, self.static.threads)
+        return expit(features @ future.weights)

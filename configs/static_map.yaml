@@ -17,3 +17,6 @@ lambda_2: 0.001            # L1
 learning_rate: 1.0
 epochs: 10
 batch_size: 64
+
+# Threads for computing features. They change the time, not the results.
+threads: 1

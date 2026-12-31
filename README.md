@@ -58,8 +58,8 @@ Known limits:
 
 - The motion model has a constant velocity, as in the paper. In 0005, turning and
   changes of speed limit the predictions even with good velocities.
-- With the options, an update takes about 2 s on KITTI, 14 to 18 times as long as in
-  the paper. This is not real time.
+- With the options, an update takes 1.4 to 1.9 s on KITTI, 12 to 16 times as long as in
+  the paper (10 to 14 times with `--threads 4`). This is not real time.
 - The scores near moving objects rest on few objects, only three in 0060.
 - The causes were examined on 0005 and 0017 only.
 
